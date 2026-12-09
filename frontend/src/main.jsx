@@ -1,7 +1,16 @@
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles.css'
-import { BackToTop, Footer, Header, MusicPlayer, Petals, ScrollProgress } from './components'
+import {
+  BackToTop,
+  Footer,
+  Header,
+  MusicPlayer,
+  Petals,
+  ProfileProvider,
+  ScrollProgress,
+  ThemeGear
+} from './components'
 import Home from './pages/Home'
 import Articles from './pages/Articles'
 import Categories from './pages/Categories'
@@ -9,10 +18,10 @@ import Write from './pages/Write'
 import Archive from './pages/Archive'
 import About from './pages/About'
 import ArticleDetail from './pages/ArticleDetail'
-import { go, useHashRoute, useTheme } from './hooks'
+import Author from './pages/Author'
+import { go, useHashRoute } from './hooks'
 
 function App() {
-  const [theme, toggleTheme] = useTheme()
   const route = useHashRoute()
   const [query, setQuery] = useState('')
   const [active, setActive] = useState('all')
@@ -46,6 +55,8 @@ function App() {
         return <About onOpen={openArticle} />
       case 'article':
         return <ArticleDetail id={route.id} onOpen={openArticle} />
+      case 'author':
+        return <Author id={route.id} onOpen={openArticle} />
       default:
         return <Home onOpen={openArticle} />
     }
@@ -55,19 +66,18 @@ function App() {
     <div className="app">
       <ScrollProgress />
       <Petals />
-      <Header
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        query={query}
-        onQuery={handleQuery}
-        route={route}
-      />
+      <Header query={query} onQuery={handleQuery} route={route} />
       <main>{renderPage()}</main>
       <Footer />
       <MusicPlayer />
+      <ThemeGear />
       <BackToTop />
     </div>
   )
 }
 
-createRoot(document.getElementById('root')).render(<App />)
+createRoot(document.getElementById('root')).render(
+  <ProfileProvider>
+    <App />
+  </ProfileProvider>
+)

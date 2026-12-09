@@ -1,4 +1,88 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { profile as defaultProfile, messages as seedMessages } from './data'
+import { readJSON, writeJSON } from './lib/storage'
+
+// 可持久化的个人资料，编辑 About 页时存入 localStorage，全站组件共享同一份状态
+const PROFILE_KEY = 'blog.profile'
+
+function loadProfile() {
+  const saved = readJSON(PROFILE_KEY, null)
+  return saved ? { ...defaultProfile, ...saved } : defaultProfile
+}
+
+function saveProfile(p) {
+  writeJSON(PROFILE_KEY, p)
+}
+
+const ProfileCtx = createContext(null)
+
+// Provider 组件放在 components.jsx 里，hooks.js 只做非 JSX 逻辑
+export { ProfileCtx, loadProfile, saveProfile, defaultProfile as defaultProfileData }
+
+export function useProfile() {
+  const ctx = useContext(ProfileCtx)
+  if (!ctx) {
+    const [p, setP] = useState(loadProfile)
+    useEffect(() => saveProfile(p), [p])
+    return [p, (patch) => setP((prev) => (typeof patch === 'function' ? patch(prev) : { ...prev, ...patch })), () => setP(defaultProfile)]
+  }
+  return ctx
+}
+
+// ---------- 通用：localStorage 持久化列表（留言板 / 文章评论共用） ----------
+export function useStoredList(storageKey, initial = [], limit = 60) {
+  const [items, setItems] = useState(() => readJSON(storageKey, initial))
+  useEffect(() => {
+    setItems(readJSON(storageKey, initial))
+  }, [storageKey])
+
+  const add = useCallback(
+    (item) => {
+      const next = [item, ...readJSON(storageKey, initial)].slice(0, limit)
+      writeJSON(storageKey, next)
+      setItems(next)
+    },
+    [storageKey]
+  )
+
+  return [items, add]
+}
+
+// ---------- 留言板：按作者存 localStorage，留言数量决定播放器飘出的音符数量 ----------
+const GUESTBOOK_PREFIX = 'blog.guestbook.'
+
+// 默认留言（首次进入作者页时的种子数据）
+const SEED_MESSAGES = seedMessages.map(([name, text], i) => ({
+  name,
+  text,
+  date: `2026-0${(i % 4) + 1}-${String(10 + i).padStart(2, '0')}`
+}))
+
+export function loadGuestbook(authorId) {
+  return readJSON(GUESTBOOK_PREFIX + authorId, SEED_MESSAGES)
+}
+
+export function saveGuestbook(authorId, list) {
+  writeJSON(GUESTBOOK_PREFIX + authorId, list)
+}
+
+// 当前路由上的作者 id；不在作者页时默认站长
+export function currentAuthorId() {
+  const parts = (window.location.hash || '').replace(/^#/, '').split('/').filter(Boolean)
+  return parts[0] === 'author' && parts[1] ? parts[1] : 'angela'
+}
+
+export function useGuestbook(authorId) {
+  const [messages, add] = useStoredList(GUESTBOOK_PREFIX + authorId, SEED_MESSAGES)
+  const addMessage = useCallback(
+    (msg) => {
+      add(msg)
+      window.dispatchEvent(new Event('guestbook:update'))
+    },
+    [add]
+  )
+  return [messages, addMessage]
+}
 
 // 元素进入视口时触发一次，用于滚动揭示动画
 export function useReveal(options = {}) {
@@ -88,24 +172,43 @@ export function useCountUp(end, active, duration = 1600) {
   return value
 }
 
-// 浅色 / 深色主题，默认浅色以贴合粉色仙境风
+// 主题色板：整套 CSS 变量随 data-theme 切换，全站统一配色
+export const COLOR_THEMES = [
+  { id: 'pink', name: '淡粉色', swatch: '#ff8fbc' },
+  { id: 'white', name: '纯白色', swatch: '#c9ccd3' },
+  { id: 'black', name: '暗黑色', swatch: '#2b2b33' },
+  { id: 'blue', name: '淡蓝色', swatch: '#5b9bf8' },
+  { id: 'green', name: '薄荷绿', swatch: '#4fc08d' },
+  { id: 'purple', name: '香芋紫', swatch: '#a78bfa' },
+  { id: 'yellow', name: '奶油黄', swatch: '#f5b942' },
+  { id: 'orange', name: '日落橙', swatch: '#ff8a5c' }
+]
+
+const THEME_IDS = COLOR_THEMES.map((t) => t.id)
+
 export function useTheme() {
-  const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'light')
+  const [theme, setTheme] = useState(() => {
+    const saved = localStorage.getItem('theme')
+    if (saved === 'light') return 'pink'
+    if (saved === 'dark') return 'black'
+    return THEME_IDS.includes(saved) ? saved : 'pink'
+  })
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     localStorage.setItem('theme', theme)
   }, [theme])
-  const toggle = useCallback(() => setTheme((t) => (t === 'dark' ? 'light' : 'dark')), [])
-  return [theme, toggle]
+  const change = useCallback((id) => setTheme(THEME_IDS.includes(id) ? id : 'pink'), [])
+  return [theme, change]
 }
 
-// 极简 hash 路由：#/ 首页、#/articles 文章、#/categories 分类、#/archive 归档、#/about 关于、#/write 创作、#/article/:id 详情
+// 极简 hash 路由：#/ 首页、#/articles 文章、#/categories 分类、#/archive 归档、#/about 关于、#/write 创作、#/article/:id 详情、#/author/:id 作者
 const PAGES = ['articles', 'categories', 'archive', 'about', 'write']
 
 function parseHash(hash) {
   const parts = (hash || '').replace(/^#/, '').split('/').filter(Boolean)
   if (!parts.length) return { name: 'home' }
   if (parts[0] === 'article' && parts[1]) return { name: 'article', id: parts[1] }
+  if (parts[0] === 'author' && parts[1]) return { name: 'author', id: parts[1] }
   if (PAGES.includes(parts[0])) return { name: parts[0] }
   return { name: 'home' }
 }
@@ -121,7 +224,7 @@ export function useRotating(list, interval = 4000) {
   return list[index]
 }
 
-const routeKey = (r) => (r.name === 'article' ? `article:${r.id}` : r.name)
+const routeKey = (r) => (r.name === 'article' ? `article:${r.id}` : r.name === 'author' ? `author:${r.id}` : r.name)
 
 export function useHashRoute() {
   const [route, setRoute] = useState(() => parseHash(window.location.hash))

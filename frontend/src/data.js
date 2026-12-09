@@ -31,6 +31,11 @@ export const profile = {
   avatar: '/avatar.jpg?v=2',
   role: '全栈开发者 · 技术写作者',
   bio: '相信代码可以改变世界。这里记录我在工程实践中的思考、踩坑与沉淀，愿每一篇文字都能帮你少走一段弯路。',
+  email: 'angela@hello-kitty.dev',
+  techStack: ['Go', 'React', 'Java', 'MySQL', 'Redis', 'Python'],
+  focus: ['分布式架构', '性能优化', 'AI 应用'],
+  following: 128,
+  followers: 3628,
   location: '中国 · 杭州',
   stats: { articles: 48, views: 128560, likes: 2400 },
   socials: [
@@ -96,7 +101,8 @@ export const categories = [
   ['Redis', 'redis'],
   ['前端开发', 'frontend'],
   ['算法与数据结构', 'algorithm'],
-  ['AI 与大模型', 'ai']
+  ['AI 与大模型', 'ai'],
+  ['后端开发', 'docker']
 ]
 
 export const tagCloud = [
@@ -123,11 +129,22 @@ export const archives = [
 ]
 
 export const communityAuthors = [
-  { id: 'angela', name: 'AngelaHelloKittyBaby', avatar: '/avatar.jpg?v=2', role: '全栈开发者 · 技术写作者' },
+  {
+    id: 'angela',
+    name: 'AngelaHelloKittyBaby',
+    avatar: '/avatar.jpg?v=2',
+    role: '全栈开发者 · 技术写作者',
+    bio: '相信代码可以改变世界。这里记录我在工程实践中的思考、踩坑与沉淀，愿每一篇文字都能帮你少走一段弯路。',
+    following: 128,
+    followers: 3628
+  },
   {
     id: 'luna',
     name: 'Luna月野兔',
     role: '前端工程师 · 二次元爱好者',
+    bio: '热爱一切粉粉嫩嫩的前端技术，Vue 与 CSS 爱好者，平时写写组件库，也写写小demo。',
+    following: 86,
+    followers: 2140,
     avatar:
       'data:image/svg+xml,' +
       encodeURIComponent(
@@ -149,6 +166,9 @@ export const communityAuthors = [
     id: 'chenmo',
     name: '沉默的代码',
     role: '后端架构师 · 开源贡献者',
+    bio: '十年后端老兵，专注高并发架构与微服务治理，喜欢把复杂的系统讲简单。',
+    following: 52,
+    followers: 1876,
     avatar:
       'data:image/svg+xml,' +
       encodeURIComponent(
@@ -170,6 +190,9 @@ export const communityAuthors = [
     id: 'xiaoyu',
     name: '小鱼同学',
     role: 'AI 算法工程师 · 在读博士',
+    bio: '在读博士，天天和 Transformer 打交道，喜欢用最通俗的话讲清楚最复杂的模型。',
+    following: 203,
+    followers: 5210,
     avatar:
       'data:image/svg+xml,' +
       encodeURIComponent(
@@ -191,6 +214,9 @@ export const communityAuthors = [
     id: 'mike',
     name: '麦克的技术笔记',
     role: '全栈开发者 · 独立博主',
+    bio: '独立开发者，喜欢折腾各种技术栈与工具链，热衷于把踩过的坑整理成笔记。',
+    following: 74,
+    followers: 1290,
     avatar:
       'data:image/svg+xml,' +
       encodeURIComponent(

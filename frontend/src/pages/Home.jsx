@@ -1,8 +1,10 @@
 import { ArticleCard, Banner, Reveal, SectionTitle, Sidebar } from '../components'
-import { articles, profile, siteStats } from '../data'
+import { articles, siteStats } from '../data'
+import { useProfile } from '../hooks'
 
 export default function Home({ onOpen }) {
-  const latest = articles.slice(0, 6)
+  const [profile] = useProfile()
+  const latest = [...articles].sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 5)
 
   return (
     <>

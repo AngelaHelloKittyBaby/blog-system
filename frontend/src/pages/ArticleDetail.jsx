@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Reveal } from '../components'
-import { articles } from '../data'
+import { articles, communityAuthors, currentUser } from '../data'
+import { go, useStoredList } from '../hooks'
+import { readJSON, writeJSON } from '../lib/storage'
+
+const authorMap = Object.fromEntries(communityAuthors.map((a) => [a.id, a]))
 
 function Block({ block, id }) {
   switch (block.t) {
@@ -41,6 +45,42 @@ export default function ArticleDetail({ id, onOpen }) {
   const next = index >= 0 && index < articles.length - 1 ? articles[index + 1] : null
 
   const [activeId, setActiveId] = useState('')
+  const [liked, setLiked] = useState(() => readJSON(`blog.liked.${id}`, false))
+  const [saved, setSaved] = useState(() => readJSON(`blog.saved.${id}`, false))
+  const [comments, addComment] = useStoredList(`blog.comments.${id}`, [])
+  const [commentText, setCommentText] = useState('')
+
+  useEffect(() => {
+    setLiked(readJSON(`blog.liked.${id}`, false))
+    setSaved(readJSON(`blog.saved.${id}`, false))
+    setCommentText('')
+  }, [id])
+
+  const toggleLike = () => {
+    const v = !liked
+    setLiked(v)
+    writeJSON(`blog.liked.${id}`, v)
+  }
+
+  const toggleSave = () => {
+    const v = !saved
+    setSaved(v)
+    writeJSON(`blog.saved.${id}`, v)
+  }
+
+  const submitComment = (e) => {
+    e.preventDefault()
+    const text = commentText.trim()
+    if (!text) return
+    addComment({
+      name: currentUser.name,
+      text: text.slice(0, 200),
+      date: new Date().toISOString().slice(0, 10)
+    })
+    setCommentText('')
+  }
+
+  const author = article ? authorMap[article.author] : null
 
   const headings = article
     ? article.content.filter((b) => b.t === 'h2').map((b, i) => ({ id: `sec-${i}`, text: b.v }))
@@ -89,6 +129,21 @@ export default function ArticleDetail({ id, onOpen }) {
           <a className="back-link" href="#/">
             ← 返回文章列表
           </a>
+
+          {author && (
+            <a className="article-author-bar" href={`#/author/${author.id}`} onClick={(e) => {
+              e.preventDefault()
+              go(`/author/${author.id}`)
+            }}>
+              <img src={author.avatar} alt={author.name} />
+              <div>
+                <strong>{author.name}</strong>
+                <span>{author.role}</span>
+              </div>
+              <em>查看他的文章 →</em>
+            </a>
+          )}
+
           <div className="article-meta">
             <span className={`tag tag-${article.slug}`}>{article.category}</span>
             <span>{article.date}</span>
@@ -136,6 +191,77 @@ export default function ArticleDetail({ id, onOpen }) {
           </div>
         </aside>
       </div>
+
+      <section className="article-engage">
+        <div className="engage-bar">
+          <button className={`engage-btn${liked ? ' on' : ''}`} onClick={toggleLike}>
+            <span>{liked ? '💗' : '♡'}</span>
+            <b>{article.likes + (liked ? 1 : 0)}</b>
+            <i>点赞</i>
+          </button>
+          <button className={`engage-btn${saved ? ' on' : ''}`} onClick={toggleSave}>
+            <span>{saved ? '★' : '☆'}</span>
+            <b>{saved ? '已收藏' : '收藏'}</b>
+            <i>稍后再读</i>
+          </button>
+          <a
+            className="engage-btn"
+            href="#comments"
+            onClick={(e) => {
+              e.preventDefault()
+              document.getElementById('comments')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }}
+          >
+            <span>💬</span>
+            <b>{comments.length}</b>
+            <i>评论</i>
+          </a>
+        </div>
+
+        <div className="comment-block" id="comments">
+          <div className="comment-head">
+            <p className="comment-title">
+              评论 <span>{comments.length}</span>
+            </p>
+          </div>
+
+          <form className="comment-form" onSubmit={submitComment}>
+            <div className="comment-as">
+              <img src={currentUser.avatar} alt="" />
+              <span>{currentUser.name}</span>
+            </div>
+            <textarea
+              rows={3}
+              placeholder="说点什么吧，友善的评论是冬日里的暖阳～"
+              value={commentText}
+              maxLength={200}
+              onChange={(e) => setCommentText(e.target.value)}
+            />
+            <div className="comment-form-foot">
+              <span>{commentText.length}/200</span>
+              <button className="btn primary" type="submit" disabled={!commentText.trim()}>
+                发表评论
+              </button>
+            </div>
+          </form>
+
+          <ul className="comment-list">
+            {comments.length === 0 && <li className="comment-empty">还没有评论，来抢第一个沙发吧～</li>}
+            {comments.map((c, i) => (
+              <li className="comment-item" key={i}>
+                <img src={currentUser.avatar} alt="" />
+                <div>
+                  <div className="comment-meta">
+                    <strong>{c.name}</strong>
+                    <span>{c.date}</span>
+                  </div>
+                  <p>{c.text}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
 
       <div className="article-nav">
         {prev ? (
