@@ -17,3 +17,11 @@ pnpm-debug.log*
 .env
 .env.local
 .env.*.local
+
+backend/.env
+backend/uploads/
+*.log
+
+# Go 二进制
+*.exe
+*.test
