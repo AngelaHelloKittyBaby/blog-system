@@ -1,6 +1,7 @@
 import { useCountUp, useProfile, useReveal } from '../hooks'
-import { archives, articles as allArticles, siteStats, tagCloud } from '../data'
 import { Reveal } from './motion'
+import { useAsync } from '../api/hooks'
+import { loadAllArticles, loadArchives, loadSiteStats, loadTagCloud } from '../api/store'
 
 // 封面图文章卡片
 export function ArticleCard({ article, index = 0, onOpen }) {
@@ -51,10 +52,19 @@ function StatItem({ label, value }) {
 // 右侧信息栏（传 author 时展示该作者的信息与文章）
 export function Sidebar({ onOpen, author }) {
   const [profile] = useProfile()
+  // 这些数据都从后端来，自带缓存；首次加载时为 null，用空数组兜底避免渲染报错
+  const [allArticles] = useAsync(loadAllArticles)
+  const [siteStats] = useAsync(loadSiteStats)
+  const [tagCloud] = useAsync(loadTagCloud)
+  const [archives] = useAsync(loadArchives)
+  const articles = allArticles || []
+  const statsList = siteStats || []
+  const tags = tagCloud || []
+  const archList = archives || []
   const isAuthorView = Boolean(author)
-  const authorArticles = isAuthorView ? allArticles.filter((a) => a.author === author.id) : allArticles
+  const authorArticles = isAuthorView ? articles.filter((a) => a.author === author.id) : articles
   const latest = authorArticles.slice(0, 5)
-  const maxTag = Math.max(...tagCloud.map(([, n]) => n))
+  const maxTag = tags.length ? Math.max(...tags.map(([, n]) => n)) : 1
 
   const who = isAuthorView
     ? { name: author.name, avatar: author.avatar, bio: author.bio, following: author.following, followers: author.followers }
@@ -104,7 +114,7 @@ export function Sidebar({ onOpen, author }) {
       <Reveal className="widget">
         <p className="widget-title">站点统计</p>
         <div className="stat-grid">
-          {siteStats.map(([label, value]) => (
+          {statsList.map(([label, value]) => (
             <StatItem label={label} value={value} key={label} />
           ))}
         </div>
@@ -113,7 +123,7 @@ export function Sidebar({ onOpen, author }) {
       <Reveal className="widget">
         <p className="widget-title">标签云</p>
         <div className="tag-cloud">
-          {tagCloud.map(([name, count]) => (
+          {tags.map(([name, count]) => (
             <span key={name} style={{ fontSize: `${12 + (count / maxTag) * 8}px` }}>
               {name}
             </span>
@@ -139,7 +149,7 @@ export function Sidebar({ onOpen, author }) {
       <Reveal className="widget">
         <p className="widget-title">文章归档</p>
         <ul className="archive-list">
-          {archives.map(([label, count]) => (
+          {archList.map(([label, count]) => (
             <li key={label}>
               <span>{label}</span>
               <i>{count} 篇</i>

@@ -17,13 +17,15 @@ function saveProfile(p) {
 const ProfileCtx = createContext(null)
 
 // Provider 组件放在 components.jsx 里，hooks.js 只做非 JSX 逻辑
-export { ProfileCtx, loadProfile, saveProfile, defaultProfile as defaultProfileData }
+export { ProfileCtx, loadProfile, saveProfile, defaultProfile as defaultProfileData, PROFILE_KEY }
 
 export function useProfile() {
   const ctx = useContext(ProfileCtx)
+  // 正常情况下全站都在 ProfileProvider 内，ctx 有值。
+  // 这里的兜底仅用于极端脱离 Provider 的场景，且不再写 localStorage——
+  // 否则会把默认假 profile 写进全局 key，反过来污染 Provider 读到的真实数据
   if (!ctx) {
     const [p, setP] = useState(loadProfile)
-    useEffect(() => saveProfile(p), [p])
     return [p, (patch) => setP((prev) => (typeof patch === 'function' ? patch(prev) : { ...prev, ...patch })), () => setP(defaultProfile)]
   }
   return ctx

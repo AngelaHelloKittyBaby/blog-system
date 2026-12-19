@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Reveal } from '../components'
-import { articles, communityAuthors, currentUser } from '../data'
+import { articles as oldArticles, communityAuthors, currentUser } from '../data'
 import { go, useStoredList } from '../hooks'
 import { readJSON, writeJSON } from '../lib/storage'
+import { loadAllArticles, loadArticle } from '../api/store'
 
 const authorMap = Object.fromEntries(communityAuthors.map((a) => [a.id, a]))
 
@@ -39,10 +40,45 @@ function Block({ block, id }) {
 }
 
 export default function ArticleDetail({ id, onOpen }) {
-  const index = articles.findIndex((a) => a.id === id)
-  const article = articles[index]
-  const prev = index > 0 ? articles[index - 1] : null
-  const next = index >= 0 && index < articles.length - 1 ? articles[index + 1] : null
+  // 文章从后端异步加载：
+  //   - 数字 id（如 2）→ 调后端接口拿详情（含正文 content）
+  //   - 非数字 id（首页/归档等页面还在用 data.js 的旧链接）→ 回退到 data.js 查找
+  // 等全部页面迁到 API 后，非数字分支可以删掉
+  const [article, setArticle] = useState(null)
+  const [list, setList] = useState([]) // 当前文章列表，用来算上一篇/下一篇
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    let alive = true
+    setLoading(true)
+    const numeric = /^\d+$/.test(id)
+    ;(async () => {
+      try {
+        if (numeric) {
+          const all = await loadAllArticles()
+          if (!alive) return
+          setList(all)
+          const detail = await loadArticle(id) // 拿正文
+          if (!alive) return
+          setArticle(detail)
+        } else {
+          setList(oldArticles)
+          setArticle(oldArticles.find((a) => a.id === id) || null)
+        }
+      } catch {
+        if (!alive) setArticle(null) // 404 等错误 → 显示"找不到这篇文章"
+      } finally {
+        if (alive) setLoading(false)
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [id])
+
+  const index = list.findIndex((a) => a.id === article?.id)
+  const prev = index > 0 ? list[index - 1] : null
+  const next = index >= 0 && index < list.length - 1 ? list[index + 1] : null
 
   const [activeId, setActiveId] = useState('')
   const [liked, setLiked] = useState(() => readJSON(`blog.liked.${id}`, false))
@@ -80,7 +116,8 @@ export default function ArticleDetail({ id, onOpen }) {
     setCommentText('')
   }
 
-  const author = article ? authorMap[article.author] : null
+  // 后端文章自带 authorObj；旧 data.js 文章没有，用 authorMap 按用户名查
+  const author = article ? article.authorObj || authorMap[article.author] : null
 
   const headings = article
     ? article.content.filter((b) => b.t === 'h2').map((b, i) => ({ id: `sec-${i}`, text: b.v }))
@@ -100,6 +137,14 @@ export default function ArticleDetail({ id, onOpen }) {
     els.forEach((el) => io.observe(el))
     return () => io.disconnect()
   }, [article?.id])
+
+  if (loading) {
+    return (
+      <div className="notfound">
+        <h2>加载中…</h2>
+      </div>
+    )
+  }
 
   if (!article) {
     return (

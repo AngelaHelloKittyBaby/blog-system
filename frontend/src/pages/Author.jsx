@@ -1,16 +1,22 @@
 import { useMemo, useState } from 'react'
 import { PageHead, Reveal, Sidebar } from '../components'
-import { articles, categories, communityAuthors, currentUser } from '../data'
+import { currentUser } from '../data'
 import { useGuestbook } from '../hooks'
-
-const authorMap = Object.fromEntries(communityAuthors.map((a) => [a.id, a]))
+import { useAsync } from '../api/hooks'
+import { loadAllArticles, loadAuthor, loadCategoryTuples } from '../api/store'
 
 export default function Author({ id, onOpen }) {
-  const author = authorMap[id]
+  // 作者信息 + TA 的文章 + 分类（用于左侧分类筛选栏），都来自后端
+  const [author, authorLoading] = useAsync(() => loadAuthor(id), [id])
+  const [articles] = useAsync(loadAllArticles)
+  const [categories] = useAsync(loadCategoryTuples)
+  const list = articles || []
+  const cats = categories || []
 
+  // route 的 id 是字符串，文章里 author 字段也是 String(author.id)，直接匹配
   const authorArticles = useMemo(
-    () => articles.filter((a) => a.author === id).sort((a, b) => (a.date < b.date ? 1 : -1)),
-    [id]
+    () => list.filter((a) => a.author === String(id)).sort((a, b) => (a.date < b.date ? 1 : -1)),
+    [list, id]
   )
 
   const [messages, addMessage] = useGuestbook(id)
@@ -36,6 +42,22 @@ export default function Author({ id, onOpen }) {
       date: new Date().toISOString().slice(0, 10)
     })
     setGuestText('')
+  }
+
+  // 加载中先占位，避免把「还没加载完」误判成「找不到作者」
+  if (authorLoading) {
+    return (
+      <div className="home-layout">
+        <div className="home-main">
+          <section className="section">
+            <div className="notfound">
+              <h2>加载中…</h2>
+            </div>
+          </section>
+        </div>
+        <Sidebar onOpen={onOpen} />
+      </div>
+    )
   }
 
   if (!author) {
@@ -71,7 +93,7 @@ export default function Author({ id, onOpen }) {
             <span>全部文章</span>
             <i>{authorArticles.length}</i>
           </button>
-          {categories
+          {cats
             .filter(([, slug]) => catCounts.get(slug))
             .map(([name, slug]) => (
               <button

@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { PageHead, Reveal, Sidebar } from '../components'
 import { useProfile } from '../hooks'
-import { siteStats } from '../data'
+import { useAsync } from '../api/hooks'
+import { loadSiteStats } from '../api/store'
 
 // 逗号 / 顿号 / 空格分隔的输入转成标签数组
 const splitTags = (s) =>
@@ -46,6 +47,7 @@ function detectLocation() {
 
 export default function About({ onOpen }) {
   const [profile, update] = useProfile()
+  const [siteStats] = useAsync(loadSiteStats) // 关于页的统计数字也来自后端
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(profile)
   const [saved, setSaved] = useState(false)
@@ -214,7 +216,7 @@ export default function About({ onOpen }) {
           </Reveal>
 
           <div className="about-stats">
-            {siteStats.map(([label, value]) => (
+            {(siteStats || []).map(([label, value]) => (
               <Reveal className="about-stat" key={label}>
                 <strong>{value.toLocaleString()}</strong>
                 <span>{label}</span>
