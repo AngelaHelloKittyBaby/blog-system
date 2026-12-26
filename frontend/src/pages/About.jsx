@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { PageHead, Reveal, Sidebar, Guestbook, useAuth } from '../components'
 import { api } from '../api'
 import { useAsync } from '../api/hooks'
-import { loadAllArticles, loadSiteStats } from '../api/store'
+import { loadAllArticles } from '../api/store'
 
 // 逗号 / 顿号 / 空格分隔的输入转成标签数组
 const splitTags = (s) =>
@@ -61,7 +61,6 @@ export default function About({ onOpen }) {
     techStack: user?.tech_stack || [],
     focus: user?.focus || []
   }
-  const [siteStats] = useAsync(loadSiteStats) // 关于页的统计数字来自后端
   const [articles] = useAsync(loadAllArticles) // 全部文章，用于筛出「我的文章」
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(profile)
@@ -285,15 +284,6 @@ export default function About({ onOpen }) {
               {saved && <span className="saved-hint">已保存 ✨</span>}
             </div>
           </Reveal>
-
-          <div className="about-stats">
-            {(siteStats || []).map(([label, value]) => (
-              <Reveal className="about-stat" key={label}>
-                <strong>{value.toLocaleString()}</strong>
-                <span>{label}</span>
-              </Reveal>
-            ))}
-          </div>
 
           {/* 我的文章：渲染到关于我模块，列表样式复用作者页 .author-article-item */}
           <div className="list-label">
