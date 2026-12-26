@@ -41,8 +41,13 @@ export async function request(path, opts = {}) {
 
   const init = { method, headers: finalHeaders }
   if (body !== undefined) {
-    finalHeaders['Content-Type'] = 'application/json'
-    init.body = JSON.stringify(body)
+    // FormData（文件上传）：不手动设 Content-Type，让浏览器自动带上 multipart boundary
+    if (typeof FormData !== 'undefined' && body instanceof FormData) {
+      init.body = body
+    } else {
+      finalHeaders['Content-Type'] = 'application/json'
+      init.body = JSON.stringify(body)
+    }
   }
 
   let res
@@ -62,6 +67,12 @@ export async function request(path, opts = {}) {
   }
 
   if (json.code !== 0) {
+    // 40101 = 未登录 / token 过期：清掉本地 token，并广播事件让 AuthProvider 同步登出。
+    // 这样任意受保护接口返回 40101，全站登录态都会被正确重置，而不是留着过期 token 反复失败。
+    if (json.code === 40101) {
+      localStorage.removeItem('blog.token')
+      window.dispatchEvent(new Event('auth:expired'))
+    }
     throw new ApiError(json.code, json.message || '请求失败')
   }
   return json.data

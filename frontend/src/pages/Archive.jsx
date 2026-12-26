@@ -1,11 +1,17 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { PageHead, Reveal, Sidebar } from '../components'
 import { useAsync } from '../api/hooks'
 import { loadAllArticles, loadAuthorList, loadCategoryTuples } from '../api/store'
 
-export default function Archive({ onOpen }) {
-  const [activeCategory, setActiveCategory] = useState('all')
+export default function Archive({ route, onOpen }) {
+  // 支持从分类页带参跳入：#/archive?cat=go → 进来就按 go 分类筛选
+  const [activeCategory, setActiveCategory] = useState(route?.query?.cat || 'all')
   const [sortBy, setSortBy] = useState('date')
+
+  // 路由上的 cat 变化时（比如在分类页换了一个分类再跳过来）同步筛选
+  useEffect(() => {
+    if (route?.query?.cat) setActiveCategory(route.query.cat)
+  }, [route?.query?.cat])
 
   // 归档页数据：文章列表 + 分类 + 作者（用于显示每篇文章的作者头像/名字）
   const [articles, aLoading] = useAsync(loadAllArticles)

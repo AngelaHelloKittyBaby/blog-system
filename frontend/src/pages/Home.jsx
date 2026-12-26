@@ -1,10 +1,14 @@
 import { ArticleCard, Banner, Reveal, SectionTitle, Sidebar } from '../components'
-import { useProfile } from '../hooks'
+import { useProfile, resolveDisplayProfile } from '../hooks'
+import { useAuth } from '../components'
 import { useAsync } from '../api/hooks'
 import { loadAllArticles, loadSiteStats } from '../api/store'
 
 export default function Home({ onOpen }) {
   const [profile] = useProfile()
+  const { user } = useAuth()
+  // 首页「关于我」展示当前登录用户，未登录回退站长——和侧边栏、Header 保持同一口径
+  const me = resolveDisplayProfile(user, profile)
   // 首页数据全部来自后端：最新文章列表 + 站点统计
   const [articles] = useAsync(loadAllArticles)
   const [siteStats] = useAsync(loadSiteStats)
@@ -31,21 +35,23 @@ export default function Home({ onOpen }) {
               ))}
             </div>
             <Reveal className="more-link">
-              <a className="btn primary" href="#/articles">
+              <a className="btn primary" href="#/archive">
                 查看全部文章 →
               </a>
             </Reveal>
           </section>
 
+          {/* 「关于我」展示的是当前登录用户；未登录没有用户，整块（含卡片与统计）不渲染 */}
+          {user && (
           <section className="section" id="intro">
             <SectionTitle no="02" title="关于我" desc="一个热爱生活与技术的写作者。" />
             <Reveal className="about-card">
-              <img className="avatar-lg" src={profile.avatar} alt={profile.name} />
-              <h3>{profile.name}</h3>
-              <p className="role">{profile.role}</p>
-              <p className="bio">{profile.bio}</p>
+              <img className="avatar-lg" src={me.avatar} alt={me.name} />
+              <h3>{me.name}</h3>
+              <p className="role">{me.role}</p>
+              <p className="bio">{me.bio}</p>
               <div className="socials">
-                {profile.socials.map(([name, icon]) => (
+                {me.socials.map(([name, icon]) => (
                   <span key={name} title={name}>
                     {icon}
                   </span>
@@ -61,6 +67,7 @@ export default function Home({ onOpen }) {
               ))}
             </div>
           </section>
+          )}
         </div>
 
         <Sidebar onOpen={onOpen} />

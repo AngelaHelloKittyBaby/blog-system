@@ -1,6 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { COLOR_THEMES, currentAuthorId, loadGuestbook, useTheme } from '../hooks'
+import { COLOR_THEMES, useTheme } from '../hooks'
 import { heroCover, playlist } from '../data'
+import { api } from '../api'
+import { useAuth } from './auth'
+
+const MUSIC_STORAGE_KEY = 'blog.customMusic'
+const loadCustomTracks = () => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(MUSIC_STORAGE_KEY) || '[]')
+    return Array.isArray(saved) ? saved : []
+  } catch {
+    return []
+  }
+}
 
 // 播放时飘出的音符字符池
 const NOTE_CHARS = ['🎵', '♪', '♫', '🎶', '♩', '♬', '❀', '✿']
@@ -25,23 +37,43 @@ function buildNotes(list) {
 
 // 右下角播放按钮：悬浮时歌名抽屉滑出，播放时按当前作者留言数量飘出音符
 export function MusicPlayer() {
+  const { user } = useAuth()
   const [playing, setPlaying] = useState(false)
-  const [custom, setCustom] = useState([])
+  const [custom, setCustom] = useState(loadCustomTracks)
   const [index, setIndex] = useState(0)
-  const [messages, setMessages] = useState(() => loadGuestbook(currentAuthorId()))
+  const [messages, setMessages] = useState([])
   const audioRef = useRef(null)
   const fileRef = useRef(null)
 
   useEffect(() => {
-    const refresh = () => setMessages(loadGuestbook(currentAuthorId()))
+    let active = true
+    const refresh = async () => {
+      try {
+        const targetUserId = user?.id
+        if (!targetUserId) {
+          if (active) setMessages([])
+          return
+        }
+        const list = await api.listMessages({ user_id: targetUserId })
+        if (active) {
+          setMessages((Array.isArray(list) ? list : []).map((message) => ({
+            name: message.author?.nickname || '访客',
+            text: message.content
+          })))
+        }
+      } catch {
+        if (active) setMessages([])
+      }
+    }
     refresh()
     window.addEventListener('hashchange', refresh)
     window.addEventListener('guestbook:update', refresh)
     return () => {
+      active = false
       window.removeEventListener('hashchange', refresh)
       window.removeEventListener('guestbook:update', refresh)
     }
-  }, [])
+  }, [user?.id])
 
   const tracks = useMemo(
     () => [...playlist.map((t) => ({ ...t, cover: t.cover || heroCover, src: '' })), ...custom],
@@ -67,19 +99,28 @@ export function MusicPlayer() {
   const toggle = () => setPlaying((v) => !v)
   const step = (d) => setIndex((i) => (i + d + tracks.length) % tracks.length)
 
-  const onUpload = (e) => {
+  const onUpload = async (e) => {
     const file = e.target.files && e.target.files[0]
     if (!file) return
-    const item = {
+    e.target.value = ''
+    try {
+      const result = await api.uploadMusic(file)
+      const item = {
       title: file.name.replace(/\.mp3$/i, ''),
       artist: '本地上传',
       cover: heroCover,
-      src: URL.createObjectURL(file)
+        src: result.url
+      }
+      setCustom((list) => {
+        const next = [...list, item]
+        localStorage.setItem(MUSIC_STORAGE_KEY, JSON.stringify(next))
+        return next
+      })
+      setIndex(playlist.length + custom.length)
+      setPlaying(true)
+    } catch (error) {
+      window.alert(error.message || 'MP3 上传失败')
     }
-    setCustom((list) => [...list, item])
-    setIndex(playlist.length + custom.length)
-    setPlaying(true)
-    e.target.value = ''
   }
 
   return (

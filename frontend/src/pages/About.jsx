@@ -1,8 +1,8 @@
-import { useState } from 'react'
-import { PageHead, Reveal, Sidebar } from '../components'
-import { useProfile } from '../hooks'
+import { useMemo, useState } from 'react'
+import { PageHead, Reveal, Sidebar, Guestbook, useAuth } from '../components'
+import { api } from '../api'
 import { useAsync } from '../api/hooks'
-import { loadSiteStats } from '../api/store'
+import { loadAllArticles, loadSiteStats } from '../api/store'
 
 // 逗号 / 顿号 / 空格分隔的输入转成标签数组
 const splitTags = (s) =>
@@ -45,16 +45,44 @@ function detectLocation() {
   }
 }
 
+// 关于我页面（三栏 with-rail）：
+//   左栏  = 给我留言板（后端 /api/messages?user_id=我，接收人 = 当前登录用户）
+//   中栏  = 个人资料卡（可编辑） + 站点统计 + 我的文章 + 联系我
+//   右栏  = Sidebar
+// 说明：留言板不再是独立页面，「我的文章」也从原文章列表挪到这里渲染。
 export default function About({ onOpen }) {
-  const [profile, update] = useProfile()
-  const [siteStats] = useAsync(loadSiteStats) // 关于页的统计数字也来自后端
+  const { user, refresh } = useAuth() // 当前登录用户：留言接收人 + 「我的文章」的作者过滤依据
+  const profile = {
+    name: user?.nickname || user?.username || '',
+    avatar: !user?.avatar || user.avatar === '/default-avatar.png' ? '/default-avatar.svg' : user.avatar,
+    role: user?.identity || '',
+    bio: user?.bio || '',
+    email: user?.email || '',
+    techStack: user?.tech_stack || [],
+    focus: user?.focus || []
+  }
+  const [siteStats] = useAsync(loadSiteStats) // 关于页的统计数字来自后端
+  const [articles] = useAsync(loadAllArticles) // 全部文章，用于筛出「我的文章」
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(profile)
   const [saved, setSaved] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [editError, setEditError] = useState('')
 
   const techStack = profile.techStack || []
   const focus = profile.focus || []
   const location = detectLocation()
+
+  // 我的文章：只取作者是当前登录用户的。
+  // 注意 adapter 把 a.author 转成了字符串，而 user.id 是数字 → 必须统一成 String 比较，
+  // 否则永远匹配不到（侧边栏统计之前就栽过这个坑）。
+  const myArticles = useMemo(
+    () =>
+      (articles || [])
+        .filter((a) => a.author === String(user?.id))
+        .sort((a, b) => (a.date < b.date ? 1 : -1)),
+    [articles, user?.id]
+  )
 
   const startEdit = () => {
     setDraft({
@@ -64,6 +92,7 @@ export default function About({ onOpen }) {
     })
     setEditing(true)
     setSaved(false)
+    setEditError('')
   }
 
   const cancelEdit = () => {
@@ -71,12 +100,29 @@ export default function About({ onOpen }) {
     setEditing(false)
   }
 
-  const saveEdit = () => {
+  const saveEdit = async () => {
     const { techText, focusText, ...rest } = draft
-    update({ ...rest, techStack: splitTags(techText), focus: splitTags(focusText) })
-    setEditing(false)
-    setSaved(true)
-    setTimeout(() => setSaved(false), 2200)
+    setSaving(true)
+    setEditError('')
+    try {
+      await api.updateProfile({
+        nickname: rest.name,
+        avatar: rest.avatar,
+        identity: rest.role,
+        bio: rest.bio,
+        email: rest.email,
+        tech_stack: splitTags(techText),
+        focus: splitTags(focusText)
+      })
+      await refresh()
+      setEditing(false)
+      setSaved(true)
+      setTimeout(() => setSaved(false), 2200)
+    } catch (error) {
+      setEditError(error.message || '保存失败，请重试')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const onField = (key, value) => setDraft((d) => ({ ...d, [key]: value }))
@@ -84,13 +130,35 @@ export default function About({ onOpen }) {
   const onAvatar = (e) => {
     const file = e.target.files?.[0]
     if (!file) return
-    const reader = new FileReader()
-    reader.onload = () => onField('avatar', String(reader.result))
-    reader.readAsDataURL(file)
+    api.uploadAvatar(file)
+      .then((result) => onField('avatar', result.url))
+      .catch((error) => setEditError(error.message || '头像上传失败'))
+      .finally(() => { e.target.value = '' })
+  }
+
+  // 未登录时 App 的路由守卫会跳去登录；这里先占位，避免资料卡一闪而过
+  if (!user) {
+    return (
+      <div className="home-layout">
+        <div className="home-main">
+          <section className="section">
+            <div className="notfound">
+              <h2>加载中…</h2>
+            </div>
+          </section>
+        </div>
+        <Sidebar onOpen={onOpen} />
+      </div>
+    )
   }
 
   return (
-    <div className="home-layout">
+    <div className="home-layout with-rail">
+      {/* 左栏：给我留言板 —— 留言只出现在「我的」资料区，接收人就是当前登录用户 */}
+      <div className="rail-col">
+        <Guestbook targetUserId={user.id} targetName={user.nickname || profile.name} />
+      </div>
+
       <div className="home-main">
         <section className="section">
           <PageHead kicker="ABOUT" title="关于我" desc="很高兴认识你，这里是我的小天地。" />
@@ -98,7 +166,7 @@ export default function About({ onOpen }) {
           <Reveal className="about-card">
             <div className="about-head">
               <div className="about-avatar-wrap">
-                <img className="avatar-lg" src={profile.avatar} alt={profile.name} />
+                <img className="avatar-lg" src={profile.avatar} alt={profile.name} onError={(e) => { e.currentTarget.src = '/default-avatar.svg' }} />
                 {editing && (
                   <label className="avatar-edit-btn" title="修改头像">
                     ✎
@@ -108,15 +176,16 @@ export default function About({ onOpen }) {
               </div>
               {!editing && (
                 <>
-                  <h3>{profile.name}</h3>
-                  <p className="role">{profile.role}</p>
-                  <p className="bio">{profile.bio}</p>
+                  <h3>{profile.name || '未设置昵称'}</h3>
+                  <p className="role">{profile.role || '尚未填写身份'}</p>
+                  <p className="bio">{profile.bio || '还没有个人简介，编辑资料来介绍自己。'}</p>
                 </>
               )}
             </div>
 
             {editing ? (
               <div className="about-form">
+                {editError && <p className="about-edit-error">{editError}</p>}
                 <div className="about-field">
                   <label>用户名</label>
                   <input
@@ -176,6 +245,7 @@ export default function About({ onOpen }) {
                     {techStack.map((t) => (
                       <span key={t}>{t}</span>
                     ))}
+                    {!techStack.length && <span className="about-empty-value">未添加</span>}
                   </div>
                 </div>
                 <div className="about-tags">
@@ -184,10 +254,11 @@ export default function About({ onOpen }) {
                     {focus.map((t) => (
                       <span key={t}>{t}</span>
                     ))}
+                    {!focus.length && <span className="about-empty-value">未添加</span>}
                   </div>
                 </div>
                 <div className="about-meta">
-                  <span>✉ {profile.email}</span>
+                  <span>✉ {profile.email || '未填写邮箱'}</span>
                   <span>📍 {location}</span>
                 </div>
               </>
@@ -200,8 +271,8 @@ export default function About({ onOpen }) {
                 </button>
               ) : (
                 <>
-                  <button className="btn primary" onClick={saveEdit}>
-                    ✓ 保存
+                  <button className="btn primary" onClick={saveEdit} disabled={saving}>
+                    {saving ? '保存中…' : '✓ 保存'}
                   </button>
                   <button className="btn ghost about-cancel" onClick={cancelEdit}>
                     取消
@@ -223,6 +294,41 @@ export default function About({ onOpen }) {
               </Reveal>
             ))}
           </div>
+
+          {/* 我的文章：渲染到关于我模块，列表样式复用作者页 .author-article-item */}
+          <div className="list-label">
+            <span>我的文章</span>
+            <i>{myArticles.length} 篇</i>
+          </div>
+
+          <div className="article-list">
+            {myArticles.map((a, i) => (
+              <Reveal className="author-article-item" delay={(i % 4) * 60} key={a.id}>
+                <article onClick={() => onOpen(a)}>
+                  <div className="author-article-date">
+                    {a.date.slice(0, 7).replace('-', ' 年 ')} 月
+                    <div className="author-article-day">{a.date.slice(-2)}</div>
+                  </div>
+                  <img className="author-article-cover" src={a.cover} alt={a.title} loading="lazy" />
+                  <div className="author-article-body">
+                    <span className="tag">{a.category}</span>
+                    <h4>{a.title}</h4>
+                    <p>{a.summary}</p>
+                    <div className="metrics">
+                      <span>◷ {a.views.toLocaleString()}</span>
+                      <span>♡ {a.likes}</span>
+                    </div>
+                  </div>
+                </article>
+              </Reveal>
+            ))}
+          </div>
+
+          {myArticles.length === 0 && (
+            <div className="archive-empty">
+              <p>还没有发布文章，去「创作」写第一篇吧～</p>
+            </div>
+          )}
 
           <Reveal className="widget about-widget">
             <p className="widget-title">联系我</p>

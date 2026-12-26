@@ -1,7 +1,127 @@
-import { useCountUp, useProfile, useReveal } from '../hooks'
+import { useState, useEffect } from 'react'
+import { useCountUp, useProfile, useReveal, go, resolveDisplayProfile } from '../hooks'
 import { Reveal } from './motion'
+import { useAuth } from './auth'
 import { useAsync } from '../api/hooks'
-import { loadAllArticles, loadArchives, loadSiteStats, loadTagCloud } from '../api/store'
+import { api } from '../api'
+import { updateArticleLike, updateArticleSave, loadAllArticles, loadArchives, loadSiteStats, loadTagCloud } from '../api/store'
+
+// 卡片里点赞按钮的样式：去掉默认按钮外观，和原来的 ♡ 文字融为一体
+const cardLikeStyle = {
+  border: 'none',
+  background: 'none',
+  cursor: 'pointer',
+  padding: 0,
+  font: 'inherit',
+  color: 'inherit'
+}
+
+// LikeButton 点赞按钮：卡片 / 详情通用。
+// 内部管理「是否点赞 + 计数」本地状态，点击调后端 toggle，
+// 成功后同步本地状态 + 更新 store 缓存（让其他页面显示一致）。
+// 未登录点击 → 跳登录（记下当前页，登录后能跳回来）。
+// onChange 可选：详情页用它把点赞结果回写到 article 状态，保持 hero 计数同步。
+export function LikeButton({ id, liked, count, className = '', label, style, onChange }) {
+  const { user } = useAuth()
+  const [busy, setBusy] = useState(false)
+  const [cur, setCur] = useState({ liked: !!liked, count: count || 0 })
+  // 外部 props 变了（比如重新加载文章）时同步本地状态
+  useEffect(() => {
+    setCur({ liked: !!liked, count: count || 0 })
+  }, [liked, count])
+
+  const onClick = async (e) => {
+    e.stopPropagation() // 卡片整体可点击，阻止冒泡避免误触发打开文章
+    if (!user) {
+      sessionStorage.setItem('blog.redirect', window.location.hash.slice(1) || '/')
+      go('/login')
+      return
+    }
+    if (busy) return
+    setBusy(true)
+    try {
+      const res = await api.toggleLike(id)
+      setCur({ liked: res.liked, count: res.count })
+      updateArticleLike(id, res.liked, res.count)
+      onChange?.(res.liked, res.count)
+    } catch {
+      /* 失败静默，状态保持不变 */
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      className={`${className}${cur.liked ? ' on' : ''}`}
+      onClick={onClick}
+      disabled={busy}
+      style={style}
+      aria-label="点赞"
+    >
+      <span style={{ color: cur.liked ? '#e74c3c' : 'inherit' }}>{cur.liked ? '💗' : '♡'}</span>
+      {label ? (
+        <>
+          <b>{cur.count}</b>
+          <i>{label}</i>
+        </>
+      ) : (
+        <b>{cur.count}</b>
+      )}
+    </button>
+  )
+}
+
+// SaveButton 收藏按钮：详情 / 收藏页通用。镜像 LikeButton 的交互模式：
+// 未登录跳登录（记下当前页，登录后跳回），登录后调后端 toggle，
+// 成功后同步本地状态 + 更新 store 缓存（让列表页 savedByMe 也一致）。
+// 收藏没有计数，只有「已收藏 / 收藏」两态；onChange 可选，详情页用来回写 article 状态。
+export function SaveButton({ id, saved, className = '', label, sublabel, style, onChange }) {
+  const { user } = useAuth()
+  const [busy, setBusy] = useState(false)
+  const [cur, setCur] = useState({ saved: !!saved })
+  // 外部 props 变化（重新加载文章）时同步本地状态
+  useEffect(() => {
+    setCur({ saved: !!saved })
+  }, [saved])
+
+  const onClick = async (e) => {
+    e.stopPropagation()
+    if (!user) {
+      sessionStorage.setItem('blog.redirect', window.location.hash.slice(1) || '/')
+      go('/login')
+      return
+    }
+    if (busy) return
+    setBusy(true)
+    try {
+      const res = await api.toggleSave(id)
+      setCur({ saved: res.saved })
+      updateArticleSave(id, res.saved)
+      onChange?.(res.saved)
+    } catch {
+      /* 失败静默，状态保持不变 */
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      className={`${className}${cur.saved ? ' on' : ''}`}
+      onClick={onClick}
+      disabled={busy}
+      style={style}
+      aria-label="收藏"
+    >
+      <span style={{ color: cur.saved ? '#f39c12' : 'inherit' }}>{cur.saved ? '★' : '☆'}</span>
+      <b>{cur.saved ? '已收藏' : label || '收藏'}</b>
+      {sublabel ? <i>{sublabel}</i> : null}
+    </button>
+  )
+}
 
 // 封面图文章卡片
 export function ArticleCard({ article, index = 0, onOpen }) {
@@ -28,7 +148,7 @@ export function ArticleCard({ article, index = 0, onOpen }) {
             </div>
             <div className="metrics">
               <span>◷ {article.views.toLocaleString()}</span>
-              <span>♡ {article.likes}</span>
+              <LikeButton id={article.id} liked={article.likedByMe} count={article.likes} style={cardLikeStyle} />
             </div>
           </div>
         </div>
@@ -52,6 +172,7 @@ function StatItem({ label, value }) {
 // 右侧信息栏（传 author 时展示该作者的信息与文章）
 export function Sidebar({ onOpen, author }) {
   const [profile] = useProfile()
+  const { user } = useAuth() // 登录用户：资料卡要显示"我"，而不是静态站长资料
   // 这些数据都从后端来，自带缓存；首次加载时为 null，用空数组兜底避免渲染报错
   const [allArticles] = useAsync(loadAllArticles)
   const [siteStats] = useAsync(loadSiteStats)
@@ -66,21 +187,37 @@ export function Sidebar({ onOpen, author }) {
   const latest = authorArticles.slice(0, 5)
   const maxTag = tags.length ? Math.max(...tags.map(([, n]) => n)) : 1
 
+  // 资料卡展示谁：作者页→被访问的作者；其余→登录用户优先，未登录回退站长
   const who = isAuthorView
     ? { name: author.name, avatar: author.avatar, bio: author.bio, following: author.following, followers: author.followers }
-    : profile
+    : resolveDisplayProfile(user, profile)
 
+  // 统计口径：作者页→该作者；登录用户→该用户自己的文章；游客→站长资料里的站点统计
   const stats = isAuthorView
     ? {
         articles: authorArticles.length,
         views: authorArticles.reduce((s, a) => s + a.views, 0),
         likes: authorArticles.reduce((s, a) => s + a.likes, 0)
       }
-    : profile.stats
+    : user
+      ? (() => {
+          // a.author 在 adapter 里被转成了字符串（String(a.author.id)），而 user.id 是数字，
+          // 直接 === 永远匹配不到 → 文章/点赞/访问量统计全是 0。统一转字符串再比较。
+          const mine = articles.filter((a) => a.author === String(user.id))
+          return {
+            articles: mine.length,
+            views: mine.reduce((s, a) => s + a.views, 0),
+            likes: mine.reduce((s, a) => s + a.likes, 0)
+          }
+        })()
+      : profile.stats
 
   return (
     <aside className="sidebar">
-      <Reveal className="widget profile-widget">
+      {/* 个人资料卡展示的是「某个用户」：要么是登录用户本人，要么是作者页被访问的作者。
+          游客（未登录且非作者页）没有可展示的用户，整块不渲染，避免显示站长假装已登录。 */}
+      {(user || isAuthorView) && (
+        <Reveal className="widget profile-widget">
         <span className="profile-cover" aria-hidden="true" />
         <img className="avatar-lg" src={who.avatar} alt={who.name} />
         <h3>{who.name}</h3>
@@ -109,7 +246,8 @@ export function Sidebar({ onOpen, author }) {
             <strong>{(stats.views / 1000).toFixed(1)}k</strong>
           </div>
         </div>
-      </Reveal>
+        </Reveal>
+      )}
 
       <Reveal className="widget">
         <p className="widget-title">站点统计</p>

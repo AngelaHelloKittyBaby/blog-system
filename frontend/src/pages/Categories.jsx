@@ -1,8 +1,9 @@
 import { PageHead, Reveal, Sidebar } from '../components'
 import { useAsync } from '../api/hooks'
 import { loadAllArticles, loadCategoryTuples } from '../api/store'
+import { go } from '../hooks'
 
-export default function Categories({ onPick, onOpen }) {
+export default function Categories({ onOpen }) {
   // 分类列表 + 文章列表（用于统计每个分类的文章数），都来自后端
   const [categories] = useAsync(loadCategoryTuples)
   const [articles] = useAsync(loadAllArticles)
@@ -44,7 +45,8 @@ export default function Categories({ onPick, onOpen }) {
                   className="category-card"
                   key={slug}
                   delay={i * 80}
-                  onClick={() => onPick(slug)}
+                  // 点分类卡片 → 跳到归档页并按该分类筛选（文章列表已并入归档）
+                  onClick={() => go(`/archive?cat=${slug}`)}
                 >
                   <div
                     className="category-card-bg"

@@ -36,7 +36,11 @@ type ArticleListItem struct {
 	ReadingMinutes int           `json:"reading_minutes"`
 	Views          int           `json:"views"`
 	Likes          int           `json:"likes"`
+	LikedByMe      bool          `json:"liked_by_me"` // 当前登录用户是否点赞（未登录恒为 false）
+	SavedByMe      bool          `json:"saved_by_me"` // 当前登录用户是否收藏（未登录恒为 false）
 	PublishedAt    *time.Time    `json:"published_at"`
+	Status         string        `json:"status"`     // draft / published，管理页区分草稿用（公开列表恒为 published）
+	UpdatedAt      time.Time     `json:"updated_at"` // 最后更新时间，管理页展示
 }
 
 // NewArticleListItem 把 model 转换成 DTO。
@@ -45,6 +49,11 @@ func NewArticleListItem(a *model.Article) ArticleListItem {
 	tags := make([]string, 0, len(a.Tags))
 	for _, tag := range a.Tags {
 		tags = append(tags, tag.Name)
+	}
+	publishedAt := a.PublishedAt
+	if publishedAt != nil && publishedAt.After(time.Now()) {
+		now := time.Now()
+		publishedAt = &now
 	}
 	return ArticleListItem{
 		ID:      a.ID,
@@ -67,7 +76,9 @@ func NewArticleListItem(a *model.Article) ArticleListItem {
 		ReadingMinutes: a.ReadingMinutes,
 		Views:          a.Views,
 		Likes:          a.Likes,
-		PublishedAt:    a.PublishedAt,
+		PublishedAt:    publishedAt,
+		Status:         a.Status,
+		UpdatedAt:      a.UpdatedAt,
 	}
 }
 
@@ -84,4 +95,32 @@ type ArticleListResponse struct {
 	Total int64             `json:"total"` // 总条数，前端算总页数用
 	Page  int               `json:"page"`
 	Size  int               `json:"size"`
+}
+
+// CreateArticleReq 创建文章的请求体（admin 发布文章用）。
+// 前端传 category_slug（分类的 URL 标识），service 层负责转成 category_id；
+// tags 是标签名字符串数组，后端 find-or-create 后关联到文章。
+type CreateArticleReq struct {
+	Title        string   `json:"title" binding:"required"`         // 标题，必填
+	Content      string   `json:"content" binding:"required"`       // Markdown 正文，必填
+	CategorySlug string   `json:"category_slug" binding:"required"` // 分类 slug，必填（后端转 id）
+	Summary      string   `json:"summary"`                          // 摘要，可选
+	Cover        string   `json:"cover"`                            // 封面图 URL，可选
+	Tags         []string `json:"tags"`                             // 标签名列表，可选
+	Status       string   `json:"status"`                           // 可选：draft 存草稿 / published 发布（默认 published）
+}
+
+// UpdateArticleReq 编辑文章的请求体（admin 修改自己的文章用）。
+// 不含 slug（保持 URL 稳定，外链不失效）；status 可选，用来切换发布状态：
+//   - 不传 / 空串 → 不改变当前状态（M6 的普通编辑行为）
+//   - "draft"     → 取消发布，退回草稿
+//   - "published" → 发布（草稿变已发布）
+type UpdateArticleReq struct {
+	Title        string   `json:"title" binding:"required"`
+	Content      string   `json:"content" binding:"required"`
+	CategorySlug string   `json:"category_slug" binding:"required"`
+	Summary      string   `json:"summary"`
+	Cover        string   `json:"cover"`
+	Tags         []string `json:"tags"`
+	Status       string   `json:"status"` // 可选：空=不改状态；draft/published=切换
 }

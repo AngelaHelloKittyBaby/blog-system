@@ -66,9 +66,13 @@ func Migrate(db *gorm.DB) error {
 		&model.Tag{},
 		&model.Article{},
 		&model.ArticleTag{},
+		&model.Comment{},
+		&model.ArticleLike{},
+		&model.ArticleSave{},
+		&model.Message{},
 	); err != nil {
 		return fmt.Errorf("迁移 User 失败: %w", err)
 	}
-	log.Println("✅ 数据库表已同步（users / categories / tags / articles / article_tags）")
+	log.Println("✅ 数据库表已同步（users / categories / tags / articles / article_tags / comments / article_likes / article_saves / messages）")
 	return nil
 }

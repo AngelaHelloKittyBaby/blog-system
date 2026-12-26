@@ -22,3 +22,18 @@ type ProfileResponse struct {
 		Likes    int64 `json:"likes"`
 	} `json:"stats"`
 }
+
+// UpdateProfileReq 编辑「我的资料」请求体（PUT /api/profile/me，需登录）。
+// 所有字段可选，实现「部分更新」：
+//   - 标量用指针：nil = 前端没传这个字段，不更新；有值（含空串）= 更新成该值
+//   - 切片字段：nil = 没传不更新；空切片 [] = 清空该标签列表
+//     （Gin JSON 反序列化：缺失键 → nil；显式 "tech_stack":[] → 空非 nil 切片，据此区分）
+type UpdateProfileReq struct {
+	Nickname  *string  `json:"nickname"`
+	Avatar    *string  `json:"avatar"`
+	Bio       *string  `json:"bio"`
+	Email     *string  `json:"email"`
+	Identity  *string  `json:"identity"`
+	TechStack []string `json:"tech_stack"`
+	Focus     []string `json:"focus"`
+}

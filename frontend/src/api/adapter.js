@@ -14,10 +14,70 @@ function parseContent(raw) {
   if (Array.isArray(raw)) return raw
   try {
     const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed : []
+    if (Array.isArray(parsed)) return parsed
   } catch {
-    return []
+    // Articles created by the current editor store Markdown directly.
   }
+
+  const lines = String(raw).replace(/\r\n?/g, '\n').split('\n')
+  const blocks = []
+  let paragraph = []
+  let list = []
+  let code = []
+  let codeLang = ''
+  let inCode = false
+  const flushParagraph = () => {
+    if (paragraph.length) blocks.push({ t: 'p', v: paragraph.join(' ') })
+    paragraph = []
+  }
+  const flushList = () => {
+    if (list.length) blocks.push({ t: 'ul', items: list })
+    list = []
+  }
+
+  for (const line of lines) {
+    const text = line.trim()
+    if (inCode) {
+      if (text.startsWith('```')) {
+        blocks.push({ t: 'code', lang: codeLang, v: code.join('\n') })
+        code = []
+        inCode = false
+      } else {
+        code.push(line)
+      }
+      continue
+    }
+    if (text.startsWith('```')) {
+      flushParagraph()
+      flushList()
+      codeLang = text.slice(3).trim()
+      inCode = true
+      continue
+    }
+    if (!text) {
+      flushParagraph()
+      flushList()
+      continue
+    }
+
+    const heading = text.match(/^(#{1,3})\s+(.+)$/)
+    const quote = text.match(/^>\s?(.*)$/)
+    const item = text.match(/^[-*+]\s+(.+)$/) || text.match(/^\d+[.)]\s+(.+)$/)
+    if (heading || quote || item) {
+      flushParagraph()
+      if (!item) flushList()
+      if (heading) blocks.push({ t: `h${heading[1].length}`, v: heading[2] })
+      else if (quote) blocks.push({ t: 'quote', v: quote[1] })
+      else list.push(item[1])
+      continue
+    }
+    flushList()
+    paragraph.push(text)
+  }
+  flushParagraph()
+  flushList()
+  if (inCode) blocks.push({ t: 'code', lang: codeLang, v: code.join('\n') })
+  return blocks
 }
 
 // 后端给的是 ISO 时间 '2026-05-18T00:00:00Z'，前端卡片只显示日期部分
@@ -43,6 +103,8 @@ export function adaptArticle(a) {
     reading: a.reading_minutes || 0,
     views: a.views || 0,
     likes: a.likes || 0,
+    likedByMe: Boolean(a.liked_by_me), // 当前登录用户是否点赞（未登录恒 false）
+    savedByMe: Boolean(a.saved_by_me), // 当前登录用户是否收藏（未登录恒 false）
     tags: Array.isArray(a.tags) ? a.tags : [],
     pinned: Boolean(a.pinned),
     cover: a.cover || '',
@@ -154,4 +216,31 @@ export function adaptProfile(p, fallback = {}) {
     // 后端返回的真实统计优先；没有就用默认值
     stats: p?.stats || fallback.stats || { articles: 0, views: 0, likes: 0 }
   }
+}
+
+/**
+ * 评论树：后端返回平铺列表（每条带 parent_id：null=顶级，有值=回复），
+ * 这里组两级树：顶级评论 + 其下 replies 数组。
+ * 后端只允许回复顶级评论，所以最多两级，不需要递归。
+ * 若某回复的父评论已被删（parent_id 指向不存在的 id），把它当作顶级展示，不丢弃。
+ * 后端已按 created_at ASC 返回，这里保持原顺序即可。
+ */
+export function toCommentTree(list) {
+  const arr = Array.isArray(list) ? list : []
+  const byId = new Map()
+  const roots = []
+  // 第一遍：建 id → 节点 索引，每条都挂上 replies 数组
+  for (const c of arr) {
+    byId.set(c.id, { ...c, replies: [] })
+  }
+  // 第二遍：回复挂到父评论的 replies 下；找不到父的（父被删）当作顶级
+  for (const c of arr) {
+    const node = byId.get(c.id)
+    if (c.parent_id != null && byId.has(c.parent_id)) {
+      byId.get(c.parent_id).replies.push(node)
+    } else {
+      roots.push(node)
+    }
+  }
+  return roots
 }

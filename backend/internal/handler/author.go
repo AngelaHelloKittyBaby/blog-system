@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"blog/backend/internal/middleware"
 	"blog/backend/internal/model"
 	"blog/backend/internal/service"
 	"blog/backend/pkg/response"
@@ -64,7 +65,8 @@ func (h *AuthorHandler) Articles(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	size, _ := strconv.Atoi(c.DefaultQuery("size", "10"))
 
-	result, err := h.articleSvc.ListByAuthor(c.Request.Context(), uint(id), page, size)
+	// viewerID 来自 AuthOptional：登录用户能看到自己是否点赞，未登录为 0
+	result, err := h.articleSvc.ListByAuthor(c.Request.Context(), uint(id), page, size, middleware.CurrentUserID(c))
 	if err != nil {
 		response.Fail(c, http.StatusInternalServerError, response.CodeServerError, "查询文章失败")
 		return

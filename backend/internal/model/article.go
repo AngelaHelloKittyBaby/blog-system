@@ -25,7 +25,9 @@ type Article struct {
 	Summary string `gorm:"size:500" json:"summary"`
 	// type:longtext 对应 MySQL 的 LONGTEXT，能存超长 Markdown 正文（默认 VARCHAR 只有 64KB）
 	Content string `gorm:"type:longtext" json:"content"`
-	Cover   string `gorm:"size:255" json:"cover"`
+	// cover 用 TEXT 而非 size:255：封面可能是很长的外链（带签名/参数）或 data:image base64，
+	// 255 字节装不下会触发 Error 1406 "Data too long for column 'cover'"。
+	Cover string `gorm:"type:text" json:"cover"`
 
 	// 归属关系：每篇文章必须属于一个分类和一个作者
 	// index 让「按分类查文章」「按作者查文章」都走索引，比全表扫描快
@@ -90,4 +92,11 @@ func (a *Article) Publish() {
 		a.PublishedAt = &now
 	}
 	a.Status = "published"
+}
+
+// Unpublish 把已发布文章退回草稿：清空状态和发布时间。
+// 和 Publish 对称，把「取消发布」这个业务动作收敛在模型里。
+func (a *Article) Unpublish() {
+	a.Status = "draft"
+	a.PublishedAt = nil
 }

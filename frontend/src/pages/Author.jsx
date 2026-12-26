@@ -1,7 +1,5 @@
 import { useMemo, useState } from 'react'
-import { PageHead, Reveal, Sidebar } from '../components'
-import { currentUser } from '../data'
-import { useGuestbook } from '../hooks'
+import { PageHead, Reveal, Sidebar, Guestbook } from '../components'
 import { useAsync } from '../api/hooks'
 import { loadAllArticles, loadAuthor, loadCategoryTuples } from '../api/store'
 
@@ -19,8 +17,6 @@ export default function Author({ id, onOpen }) {
     [list, id]
   )
 
-  const [messages, addMessage] = useGuestbook(id)
-  const [guestText, setGuestText] = useState('')
   const [activeCategory, setActiveCategory] = useState('all')
 
   const catCounts = useMemo(() => {
@@ -31,18 +27,6 @@ export default function Author({ id, onOpen }) {
 
   const visibleArticles =
     activeCategory === 'all' ? authorArticles : authorArticles.filter((a) => a.slug === activeCategory)
-
-  const submitMessage = (e) => {
-    e.preventDefault()
-    const text = guestText.trim()
-    if (!text || !author) return
-    addMessage({
-      name: currentUser.name,
-      text: text.slice(0, 120),
-      date: new Date().toISOString().slice(0, 10)
-    })
-    setGuestText('')
-  }
 
   // 加载中先占位，避免把「还没加载完」误判成「找不到作者」
   if (authorLoading) {
@@ -67,8 +51,8 @@ export default function Author({ id, onOpen }) {
           <section className="section">
             <div className="notfound">
               <h2>找不到这位作者</h2>
-              <a className="btn primary" href="#/articles">
-                返回文章列表
+              <a className="btn primary" href="#/archive">
+                返回归档
               </a>
             </div>
           </section>
@@ -107,44 +91,8 @@ export default function Author({ id, onOpen }) {
             ))}
         </Reveal>
 
-        <Reveal className="guestbook-card rail-guestbook" delay={60}>
-          <div className="guestbook-head">
-            <p className="widget-title">留言板</p>
-            <span className="guestbook-count">{messages.length}</span>
-          </div>
-
-          <form className="guestbook-form" onSubmit={submitMessage}>
-            <textarea
-              className="guestbook-text"
-              rows={2}
-              placeholder={`给 ${author.name} 留言吧，留言会化作音符哦～`}
-              value={guestText}
-              maxLength={120}
-              onChange={(e) => setGuestText(e.target.value)}
-            />
-            <div className="guestbook-actions">
-              <span className="guestbook-hint">💡 打开右下角播放器可看到音符</span>
-              <button className="btn primary" type="submit" disabled={!guestText.trim()}>
-                发送
-              </button>
-            </div>
-          </form>
-
-          <ul className="guestbook-list">
-            {messages.map((m, i) => (
-              <li className="guestbook-item" key={i}>
-                <img className="guestbook-avatar" src={currentUser.avatar} alt="" />
-                <div className="guestbook-body">
-                  <div className="guestbook-meta">
-                    <strong>{m.name}</strong>
-                    <span>{m.date}</span>
-                  </div>
-                  <p>{m.text}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </Reveal>
+        {/* 给这位作者留言：后端存储，接收人 = 作者 id（Number 转换确保 JSON 里是数字） */}
+        <Guestbook targetUserId={Number(id)} targetName={author.name} />
       </div>
 
       <div className="home-main">

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 
+	"blog/backend/internal/cache"
 	"blog/backend/internal/dto"
 	"blog/backend/internal/repository"
 )
@@ -12,15 +13,24 @@ import (
 type ProfileService struct {
 	authorRepo  repository.AuthorRepository
 	articleRepo repository.ArticleRepository
+	cache       cache.Cache
 }
 
-func NewProfileService(authorRepo repository.AuthorRepository, articleRepo repository.ArticleRepository) *ProfileService {
-	return &ProfileService{authorRepo: authorRepo, articleRepo: articleRepo}
+func NewProfileService(authorRepo repository.AuthorRepository, articleRepo repository.ArticleRepository, caches ...cache.Cache) *ProfileService {
+	s := &ProfileService{authorRepo: authorRepo, articleRepo: articleRepo}
+	if len(caches) > 0 {
+		s.cache = caches[0]
+	}
+	return s
 }
 
 // Get 返回站长资料 + 该站长的文章统计。
 // 字段映射到前端 profile 对象：Nickname→name，Identity→role。
 func (s *ProfileService) Get(ctx context.Context) (*dto.ProfileResponse, error) {
+	var cached dto.ProfileResponse
+	if s.cache != nil && s.cache.Get(ctx, cache.KeyProfile, &cached) {
+		return &cached, nil
+	}
 	owner, err := s.authorRepo.GetOwner(ctx)
 	if err != nil {
 		return nil, err
@@ -47,5 +57,8 @@ func (s *ProfileService) Get(ctx context.Context) (*dto.ProfileResponse, error) 
 	resp.Stats.Articles = articles
 	resp.Stats.Views = views
 	resp.Stats.Likes = likes
+	if s.cache != nil {
+		s.cache.Set(ctx, cache.KeyProfile, resp, cache.TTLProfile)
+	}
 	return resp, nil
 }

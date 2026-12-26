@@ -1,6 +1,7 @@
 package service
 
 import (
+	"blog/backend/internal/cache"
 	"context"
 
 	"blog/backend/internal/dto"
@@ -12,15 +13,24 @@ import (
 type CategoryService struct {
 	categoryRepo repository.CategoryRepository
 	articleRepo  repository.ArticleRepository
+	cache        cache.Cache
 }
 
-func NewCategoryService(categoryRepo repository.CategoryRepository, articleRepo repository.ArticleRepository) *CategoryService {
-	return &CategoryService{categoryRepo: categoryRepo, articleRepo: articleRepo}
+func NewCategoryService(categoryRepo repository.CategoryRepository, articleRepo repository.ArticleRepository, caches ...cache.Cache) *CategoryService {
+	s := &CategoryService{categoryRepo: categoryRepo, articleRepo: articleRepo}
+	if len(caches) > 0 {
+		s.cache = caches[0]
+	}
+	return s
 }
 
 // List 返回分类列表，并为每个分类统计已发布文章数。
 // 左侧导航栏要显示「分类名 (n)」，ArticleCount 就是那个 n。
 func (s *CategoryService) List(ctx context.Context) ([]dto.CategoryItem, error) {
+	var cached []dto.CategoryItem
+	if s.cache != nil && s.cache.Get(ctx, cache.KeyCategoriesList, &cached) {
+		return cached, nil
+	}
 	cats, err := s.categoryRepo.List(ctx)
 	if err != nil {
 		return nil, err
@@ -37,6 +47,9 @@ func (s *CategoryService) List(ctx context.Context) ([]dto.CategoryItem, error) 
 			Sort:         c.Sort,
 			ArticleCount: count,
 		})
+	}
+	if s.cache != nil {
+		s.cache.Set(ctx, cache.KeyCategoriesList, items, cache.TTLCategories)
 	}
 	return items, nil
 }

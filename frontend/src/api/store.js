@@ -59,6 +59,42 @@ export function clearArticleCache() {
   articlePending = null
 }
 
+// 点赞/取消后同步缓存里那篇文章的点赞状态，让列表页和详情页显示一致。
+// 直接改缓存对象的字段（组件下次渲染能拿到新值），不重新发请求。
+export function updateArticleLike(id, liked, count) {
+  if (!articleCache) return
+  const a = articleCache.find((x) => x.id === String(id))
+  if (a) {
+    a.likes = count
+    a.likedByMe = liked
+  }
+}
+
+// 收藏/取消后同步缓存里那篇文章的收藏状态，让列表页/详情页显示一致。
+export function updateArticleSave(id, saved) {
+  if (!articleCache) return
+  const a = articleCache.find((x) => x.id === String(id))
+  if (a) {
+    a.savedByMe = saved
+  }
+}
+
+// 加载当前登录用户的收藏列表。不做缓存：收藏会随时增减，每次进页面都拉最新。
+export async function loadMySavedArticles(page = 1, size = 50) {
+  const res = await api.listMySaved({ page, size })
+  return (res.items || []).map(adaptArticle)
+}
+
+// 全文搜索：调 /api/articles?q=关键词，后端按 标题/摘要/正文/标签名 模糊匹配。
+// 不做缓存：搜索词千变万化，每次都拉最新；转换复用 adaptArticle，结果直接喂 ArticleCard。
+export async function searchArticles(q, page = 1, size = 20) {
+  const res = await api.listArticles({ q, page, size })
+  return {
+    items: (res.items || []).map(adaptArticle),
+    total: res.total || 0
+  }
+}
+
 // ===================== 通用资源缓存（分类 / 标签 / 作者 / 统计）=====================
 // cached 高阶函数统一"内存缓存 + 并发去重"，避免每个资源都写一遍样板代码。
 function cached(fn) {
@@ -107,10 +143,14 @@ export async function loadArchives() {
 // ---- 站点统计 ----
 export const loadStats = cached(() => api.getStats())
 
-// 建站日期：运行天数 = 今天 - 建站日期，是真实经过的天数（不是写死的假数字）
-const SITE_LAUNCH = new Date('2025-01-01T00:00:00')
+// 2026-12-26 从第 13 天开始，之后按本地日历天递增
+const RUNNING_DAYS_START = new Date(2026, 11, 26)
 export function runningDays() {
-  return Math.max(0, Math.floor((Date.now() - SITE_LAUNCH.getTime()) / 86400000))
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const start = new Date(RUNNING_DAYS_START)
+  start.setHours(0, 0, 0, 0)
+  return 13 + Math.max(0, Math.floor((today - start) / 86400000))
 }
 
 // 拼出前端 siteStats 的 [[label, value]]：并行拿统计 + 标签数

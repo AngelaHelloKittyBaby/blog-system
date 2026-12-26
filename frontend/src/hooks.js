@@ -19,6 +19,24 @@ const ProfileCtx = createContext(null)
 // Provider 组件放在 components.jsx 里，hooks.js 只做非 JSX 逻辑
 export { ProfileCtx, loadProfile, saveProfile, defaultProfile as defaultProfileData, PROFILE_KEY }
 
+// 解析「当前页面该展示谁的资料」：登录用户优先，未登录回退站长资料。
+// 背景：useProfile() 读的是 data.js 静态种子 + localStorage（站长资料），
+// 而 useAuth().user 才是后端 /me 返回的实时登录用户。M9 资料编辑改的是后端数据，
+// 只刷新 useAuth，不刷新 useProfile——所以侧边栏 / 首页 Hero 必须优先用登录用户，
+// 否则改了头像/昵称后侧边栏还是旧的，和 Header 不一致。
+// 实现：以站长资料为底（保留 socials / stats / following / followers 等站点字段），
+// 再用登录用户的昵称 / 头像 / 简介 / 头衔覆盖，保证不丢展示字段。
+export function resolveDisplayProfile(user, profile) {
+  if (!user) return profile
+  return {
+    ...profile,
+    name: user.nickname || user.username || profile.name,
+    avatar: !user.avatar || user.avatar === '/default-avatar.png' ? '/default-avatar.svg' : user.avatar,
+    bio: user.bio || '',
+    role: user.identity || ''
+  }
+}
+
 export function useProfile() {
   const ctx = useContext(ProfileCtx)
   // 正常情况下全站都在 ProfileProvider 内，ctx 有值。
@@ -203,16 +221,30 @@ export function useTheme() {
   return [theme, change]
 }
 
-// 极简 hash 路由：#/ 首页、#/articles 文章、#/categories 分类、#/archive 归档、#/about 关于、#/write 创作、#/article/:id 详情、#/author/:id 作者
-const PAGES = ['articles', 'categories', 'archive', 'about', 'write']
+// 极简 hash 路由：#/ 首页、#/categories 分类、#/archive 归档、#/about 关于、#/write 创作、#/manage 管理、#/article/:id 详情、#/author/:id 作者、#/login 登录、#/register 注册
+// 注意：#/articles（文章列表）已并入归档，#/messages（独立留言板）已取消（留言改嵌在资料区），故都不在 PAGES 里——
+// 若用户手敲旧链接 #/articles / #/messages，会落到 default → 首页，避免白屏。
+const PAGES = ['categories', 'archive', 'about', 'write', 'manage', 'login', 'register', 'favorites', 'profile', 'search']
 
 function parseHash(hash) {
-  const parts = (hash || '').replace(/^#/, '').split('/').filter(Boolean)
-  if (!parts.length) return { name: 'home' }
-  if (parts[0] === 'article' && parts[1]) return { name: 'article', id: parts[1] }
-  if (parts[0] === 'author' && parts[1]) return { name: 'author', id: parts[1] }
-  if (PAGES.includes(parts[0])) return { name: parts[0] }
-  return { name: 'home' }
+  const raw = (hash || '').replace(/^#/, '')
+  // 先把查询串拆出来：#/search?q=vue&page=2 → pathPart='search', queryPart='q=vue&page=2'
+  // 不拆的话 split('/') 会把 'search?q=vue' 当成一整段，匹配不到 PAGES
+  const qIndex = raw.indexOf('?')
+  const pathPart = qIndex >= 0 ? raw.slice(0, qIndex) : raw
+  const queryPart = qIndex >= 0 ? raw.slice(qIndex + 1) : ''
+  const query = {}
+  if (queryPart) {
+    for (const [k, v] of new URLSearchParams(queryPart)) query[k] = v
+  }
+  const parts = pathPart.split('/').filter(Boolean)
+  if (!parts.length) return { name: 'home', query }
+  if (parts[0] === 'article' && parts[1]) return { name: 'article', id: parts[1], query }
+  if (parts[0] === 'author' && parts[1]) return { name: 'author', id: parts[1], query }
+  // #/write 新建，#/write/:id 编辑同一页——id 有值时 Write 进入编辑模式回填
+  if (parts[0] === 'write') return { name: 'write', id: parts[1] || null, query }
+  if (PAGES.includes(parts[0])) return { name: parts[0], query }
+  return { name: 'home', query }
 }
 
 // 列表轮播：用于顶部 Banner 的「一言」
@@ -226,7 +258,18 @@ export function useRotating(list, interval = 4000) {
   return list[index]
 }
 
-const routeKey = (r) => (r.name === 'article' ? `article:${r.id}` : r.name === 'author' ? `author:${r.id}` : r.name)
+// write 也带 id：#/write（新建）↔ #/write/15（编辑）切换时 key 不同，组件重挂载，表单 state 干净
+// search 带 q：换关键词时 key 变化，结果页重挂载重新拉取，状态干净
+const routeKey = (r) =>
+  r.name === 'article'
+    ? `article:${r.id}`
+    : r.name === 'author'
+      ? `author:${r.id}`
+      : r.name === 'write'
+        ? `write:${r.id || 'new'}`
+        : r.name === 'search'
+          ? `search:${r.query?.q || ''}`
+          : r.name
 
 export function useHashRoute() {
   const [route, setRoute] = useState(() => parseHash(window.location.hash))

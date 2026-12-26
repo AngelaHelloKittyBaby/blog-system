@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"strings"
 
 	"blog/backend/internal/model"
 
@@ -23,6 +24,9 @@ type TagRepository interface {
 	List(ctx context.Context) ([]model.Tag, error)
 	// ListWithCount 返回标签 + 每标签的已发布文章数，按文章数倒序。
 	ListWithCount(ctx context.Context) ([]TagStat, error)
+	// FindOrCreateByNames 按标签名批量查找，不存在的自动创建（slug 用 name）。
+	// 发布文章时用：前端传标签名字符串数组，这里统一落库并返回标签对象供关联。
+	FindOrCreateByNames(ctx context.Context, names []string) ([]model.Tag, error)
 }
 
 type gormTagRepository struct {
@@ -56,4 +60,32 @@ func (r *gormTagRepository) ListWithCount(ctx context.Context) ([]TagStat, error
 		ORDER BY article_count DESC, t.id ASC
 	`).Scan(&rows).Error
 	return rows, err
+}
+
+// FindOrCreateByNames 按标签名批量查找或创建。
+// 去重后逐个 FirstOrCreate：按 name 查到就复用，查不到就创建（slug 用 name）。
+// 个人博客标签量小，逐个查可接受；若以后标签量大可改成批量 upsert。
+func (r *gormTagRepository) FindOrCreateByNames(ctx context.Context, names []string) ([]model.Tag, error) {
+	seen := make(map[string]struct{})
+	result := make([]model.Tag, 0, len(names))
+	for _, name := range names {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		if _, ok := seen[name]; ok {
+			continue
+		}
+		seen[name] = struct{}{}
+		var tag model.Tag
+		err := r.db.WithContext(ctx).
+			Where(model.Tag{Name: name}).
+			Attrs(model.Tag{Slug: name}). // 仅在创建时填充 slug
+			FirstOrCreate(&tag).Error
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, tag)
+	}
+	return result, nil
 }
