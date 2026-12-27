@@ -6,7 +6,7 @@
 // 2. 用 pending 记录进行中的请求，并发调用（如列表+详情同时挂载）只会真正发一次。
 // 3. 数据形状转换（adapter）集中在这里，组件拿到就能直接渲染。
 // 注意：这是最简单的内存缓存，刷新页面就没了；不需要引入状态管理库。
-// 后续要做失效/更新（比如发新文章后刷新），再在这里扩展 clear*Cache。
+// 文章发生变更时同步清理文章列表及依赖文章数据的缓存。
 
 import { api } from './index'
 import {
@@ -22,21 +22,25 @@ import {
 // ===================== 文章 =====================
 let articleCache = null // 已加载的全部文章（data.js 形状），null 表示还没加载过
 let articlePending = null
+let articleGeneration = 0
 
 // 加载全部已发布文章（一次拉够，size=50 覆盖当前数据量；后续数据多了再做真分页）
 export function loadAllArticles() {
   if (articleCache) return Promise.resolve(articleCache)
   if (articlePending) return articlePending
+  const requestGeneration = articleGeneration
   articlePending = api
     .listArticles({ size: 50 })
     .then((res) => {
       const list = (res.items || []).map(adaptArticle)
-      articleCache = list
-      articlePending = null
+      if (requestGeneration === articleGeneration) {
+        articleCache = list
+        articlePending = null
+      }
       return list
     })
     .catch((e) => {
-      articlePending = null
+      if (requestGeneration === articleGeneration) articlePending = null
       throw e
     })
   return articlePending
@@ -55,8 +59,20 @@ export async function loadArticle(id) {
 
 // 手动清文章缓存（M4 发文/改文后调用，让列表重新拉取最新数据）
 export function clearArticleCache() {
+  articleGeneration++
   articleCache = null
   articlePending = null
+
+  // 文章变更会影响统计、分类、标签和作者的文章数。
+  loadCategories.clear()
+  loadCategoryTuples.clear()
+  loadTags.clear()
+  loadTagCloud.clear()
+  loadTagCount.clear()
+  loadAuthors.clear()
+  loadAuthorList.clear()
+  loadStats.clear()
+  loadSiteStats.clear()
 }
 
 // 点赞/取消后同步缓存里那篇文章的点赞状态，让列表页和详情页显示一致。
@@ -100,21 +116,34 @@ export async function searchArticles(q, page = 1, size = 20) {
 function cached(fn) {
   let value = null
   let pending = null
-  return () => {
+  let generation = 0
+
+  const load = () => {
     if (value !== null) return Promise.resolve(value)
     if (pending) return pending
+    const requestGeneration = generation
     pending = fn()
       .then((v) => {
-        value = v
-        pending = null
+        if (requestGeneration === generation) {
+          value = v
+          pending = null
+        }
         return v
       })
       .catch((e) => {
-        pending = null
+        if (requestGeneration === generation) pending = null
         throw e
       })
     return pending
   }
+
+  load.clear = () => {
+    generation++
+    value = null
+    pending = null
+  }
+
+  return load
 }
 
 // ---- 分类 ----
