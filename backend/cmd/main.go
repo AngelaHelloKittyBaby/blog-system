@@ -1,7 +1,13 @@
 package main
 
 import (
+	"context"
 	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"blog/backend/internal/cache"
 	"blog/backend/internal/config"
@@ -129,8 +135,10 @@ func main() {
 	r.GET("/api/profile", profileHandler.Get) // 首页/侧栏自我介绍卡片
 
 	// 认证（公开接口，无需登录）
-	r.POST("/api/auth/register", authHandler.Register) // 注册
-	r.POST("/api/auth/login", authHandler.Login)       // 登录
+	authPublic := r.Group("/api/auth")
+	authPublic.Use(middleware.RateLimit(10, time.Minute))
+	authPublic.POST("/register", authHandler.Register) // 每个 IP 每分钟最多 10 次
+	authPublic.POST("/login", authHandler.Login)       // 每个 IP 每分钟最多 10 次
 	// 认证（需登录）：整个 /api/auth 分组里只有 /me 需要鉴权，
 	// 单独建一个挂了 AuthRequired 的分组，避免影响上面的公开接口
 	authGroup := r.Group("/api/auth")
@@ -178,9 +186,42 @@ func main() {
 	profileAuth.Use(middleware.AuthRequired(jwtMgr))
 	profileAuth.PUT("/profile/me", authHandler.UpdateMe)
 
-	// 6. 启动
+	// 6. 启动 HTTP Server。使用 http.Server 便于处理信号和优雅关机。
 	log.Printf("服务启动: http://localhost:%s", cfg.Port)
-	if err := r.Run(":" + cfg.Port); err != nil {
-		log.Fatalf("启动失败: %v", err)
+	srv := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           r,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
+
+	serverErr := make(chan error, 1)
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			serverErr <- err
+		}
+	}()
+
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	select {
+	case err := <-serverErr:
+		log.Fatalf("启动失败: %v", err)
+	case sig := <-quit:
+		log.Printf("收到 %s，开始关机", sig)
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		log.Printf("HTTP 服务关闭超时: %v", err)
+	}
+	if sqlDB, err := db.DB(); err == nil {
+		if err := sqlDB.Close(); err != nil {
+			log.Printf("数据库连接池关闭失败: %v", err)
+		}
+	}
+	log.Println("服务已关闭")
 }

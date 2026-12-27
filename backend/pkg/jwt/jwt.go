@@ -4,6 +4,7 @@
 //   - header：声明算法（这里固定 HS256）
 //   - payload：放用户身份信息（uid/username/role）和过期时间 exp
 //   - signature：用服务端密钥对前两段做 HMAC-SHA256，防篡改
+//
 // 前端登录后拿到 token，之后每个请求在 Header 里带 Authorization: Bearer <token>，
 // 中间件校验签名 + 过期时间，通过就把用户信息塞进 context 供后续 handler 用。
 //
@@ -59,13 +60,17 @@ func (m *Manager) Generate(userID uint, username, role string) (string, error) {
 		Role:     role,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(now.Add(m.expire)), // 过期时间
-			IssuedAt:  jwt.NewNumericDate(now),                // 签发时间
-			Subject:   username,                               // 主题：用户名
+			IssuedAt:  jwt.NewNumericDate(now),               // 签发时间
+			Subject:   username,                              // 主题：用户名
 		},
 	}
 	// 用 HS256 签名，返回完整的三式 token 字符串
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return token.SignedString(m.secret)
+	signedToken, err := token.SignedString(m.secret)
+	if err != nil {
+		return "", err
+	}
+	return signedToken, nil
 }
 
 // Parse 校验并解析 token，成功返回 Claims，失败统一返回 ErrTokenInvalid。
