@@ -42,6 +42,10 @@ const keyPrefix = "blog:"
 // 例如业务 key "tags:list" → 实际存的是 "blog:tags:list"。
 func prefixed(key string) string { return keyPrefix + key }
 
+func KeyRevokedToken(jti string) string {
+	return "auth:revoked:" + jti
+}
+
 // 缓存 key 常量。为什么集中放在这里？
 // 读缓存和写失效要用同一个 key，如果散落在各 service 里手写字符串，
 // 一旦拼错（比如 "tag:list" vs "tags:list"），缓存永远命不中、还很难查。
@@ -69,8 +73,8 @@ type redisCache struct {
 }
 
 // New 连接 Redis 并返回一个可用的 Cache。
-// 如果连不上（地址错 / 没启动 / 密码错），不报错退出，而是返回 noopCache 降级——
-// 这样即使 Redis 挂了，博客照样能跑，只是没缓存、每次都查库而已。
+// 如果启动探活失败（地址错 / 没启动 / 密码错），关闭本次客户端并返回 noopCache。
+// 当前进程会继续运行，但不会在每次请求中重复尝试不可用的 Redis。
 func New(addr, password string, db int) Cache {
 	client := redis.NewClient(&redis.Options{
 		DialTimeout:  300 * time.Millisecond,
@@ -85,8 +89,8 @@ func New(addr, password string, db int) Cache {
 	defer cancel()
 	if err := client.Ping(ctx).Err(); err != nil {
 		log.Printf("⚠️ Redis 连接失败，降级为不缓存（直接查库）：%v", err)
-		// 保留 client：go-redis 会在后续请求中重试，Redis 恢复后缓存可自动恢复。
-		return &redisCache{client: client}
+		_ = client.Close()
+		return &noopCache{}
 	}
 	log.Println("✅ Redis 连接成功（缓存已启用）")
 	return &redisCache{client: client}

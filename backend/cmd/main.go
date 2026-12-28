@@ -107,11 +107,11 @@ func main() {
 		c.JSON(200, gin.H{"code": 0, "message": "ok", "data": gin.H{"env": cfg.AppEnv}})
 	})
 	// 文章
-	r.GET("/api/articles", middleware.AuthOptional(jwtMgr), articleHandler.List)       // 列表（可选鉴权：登录用户能看到自己是否点赞）
-	r.GET("/api/articles/:id", middleware.AuthOptional(jwtMgr), articleHandler.Detail) // 详情（可选鉴权：作者本人可看自己的草稿）
+	r.GET("/api/articles", middleware.AuthOptional(jwtMgr, cacheStore), articleHandler.List)       // 列表（可选鉴权：登录用户能看到自己是否点赞）
+	r.GET("/api/articles/:id", middleware.AuthOptional(jwtMgr, cacheStore), articleHandler.Detail) // 详情（可选鉴权：作者本人可看自己的草稿）
 	// 写操作（仅 admin）：单独分组挂 AuthRequired + AdminRequired，不影响上面公开的 GET
 	adminGroup := r.Group("/api")
-	adminGroup.Use(middleware.AuthRequired(jwtMgr), middleware.AdminRequired())
+	adminGroup.Use(middleware.AuthRequired(jwtMgr, cacheStore), middleware.AdminRequired())
 	adminGroup.POST("/articles", articleHandler.Create)           // 发布新文章
 	adminGroup.GET("/articles/manage", articleHandler.ManageList) // 我的文章列表（含草稿）
 	adminGroup.PUT("/articles/:id", articleHandler.Update)        // 编辑文章
@@ -121,9 +121,9 @@ func main() {
 	r.GET("/api/categories", categoryHandler.List) // 分类列表（带每类文章数）
 
 	// 作者
-	r.GET("/api/authors", authorHandler.List)                                                   // 作者列表
-	r.GET("/api/authors/:id", authorHandler.Detail)                                             // 作者详情
-	r.GET("/api/authors/:id/articles", middleware.AuthOptional(jwtMgr), authorHandler.Articles) // 某作者的文章（可选鉴权：标 liked_by_me）
+	r.GET("/api/authors", authorHandler.List)                                                               // 作者列表
+	r.GET("/api/authors/:id", authorHandler.Detail)                                                         // 作者详情
+	r.GET("/api/authors/:id/articles", middleware.AuthOptional(jwtMgr, cacheStore), authorHandler.Articles) // 某作者的文章（可选鉴权：标 liked_by_me）
 
 	// 统计
 	r.GET("/api/stats", statsHandler.Site) // 全站统计
@@ -139,35 +139,36 @@ func main() {
 	authPublic.Use(middleware.RateLimit(10, time.Minute))
 	authPublic.POST("/register", authHandler.Register) // 每个 IP 每分钟最多 10 次
 	authPublic.POST("/login", authHandler.Login)       // 每个 IP 每分钟最多 10 次
+	authPublic.POST("/logout", authHandler.Logout)
 	// 认证（需登录）：整个 /api/auth 分组里只有 /me 需要鉴权，
 	// 单独建一个挂了 AuthRequired 的分组，避免影响上面的公开接口
 	authGroup := r.Group("/api/auth")
-	authGroup.Use(middleware.AuthRequired(jwtMgr))
+	authGroup.Use(middleware.AuthRequired(jwtMgr, cacheStore))
 	authGroup.GET("/me", authHandler.Me) // 获取当前登录用户信息
 
 	// 评论：列表公开；发表 / 删除需登录（删除还要求是作者本人或 admin，service 里校验）
 	r.GET("/api/articles/:id/comments", commentHandler.List)
 	commentAuth := r.Group("/api")
-	commentAuth.Use(middleware.AuthRequired(jwtMgr))
+	commentAuth.Use(middleware.AuthRequired(jwtMgr, cacheStore))
 	commentAuth.POST("/articles/:id/comments", commentHandler.Create) // 发表评论 / 回复
 	commentAuth.DELETE("/comments/:id", commentHandler.Delete)        // 删除评论（本人/admin）
 
 	// 点赞：切换点赞需登录（列表/详情的 liked_by_me 靠上面公开路由挂的 AuthOptional）
 	likeAuth := r.Group("/api")
-	likeAuth.Use(middleware.AuthRequired(jwtMgr))
+	likeAuth.Use(middleware.AuthRequired(jwtMgr, cacheStore))
 	likeAuth.POST("/articles/:id/like", likeHandler.Toggle) // 点赞 / 取消点赞
 
 	// 收藏：切换收藏 + 我的收藏列表，都需登录
 	// （列表/详情的 saved_by_me 同样靠公开路由的 AuthOptional 标记）
 	saveAuth := r.Group("/api")
-	saveAuth.Use(middleware.AuthRequired(jwtMgr))
+	saveAuth.Use(middleware.AuthRequired(jwtMgr, cacheStore))
 	saveAuth.POST("/articles/:id/save", saveHandler.Toggle)      // 收藏 / 取消收藏
 	saveAuth.GET("/articles/me/saved", articleHandler.ListSaved) // 我的收藏列表
 
 	// 留言板：列表公开；发表 / 删除需登录（删除还要求是作者本人或 admin，service 里校验）
 	r.GET("/api/messages", messageHandler.List)
 	messageAuth := r.Group("/api")
-	messageAuth.Use(middleware.AuthRequired(jwtMgr))
+	messageAuth.Use(middleware.AuthRequired(jwtMgr, cacheStore))
 	messageAuth.POST("/messages", messageHandler.Create)       // 发表留言 / 回复
 	messageAuth.DELETE("/messages/:id", messageHandler.Delete) // 删除留言（本人/admin）
 
@@ -176,14 +177,14 @@ func main() {
 
 	// 文件上传（需登录）：头像上传，返回可访问的 URL
 	uploadAuth := r.Group("/api")
-	uploadAuth.Use(middleware.AuthRequired(jwtMgr))
+	uploadAuth.Use(middleware.AuthRequired(jwtMgr, cacheStore))
 	uploadAuth.POST("/upload/avatar", uploadHandler.Avatar)
 	uploadAuth.POST("/upload/cover", uploadHandler.Cover)
 	uploadAuth.POST("/upload/music", uploadHandler.Music)
 
 	// 个人资料编辑（需登录）：当前用户编辑自己的可编辑字段，返回更新后的用户信息
 	profileAuth := r.Group("/api")
-	profileAuth.Use(middleware.AuthRequired(jwtMgr))
+	profileAuth.Use(middleware.AuthRequired(jwtMgr, cacheStore))
 	profileAuth.PUT("/profile/me", authHandler.UpdateMe)
 
 	// 6. 启动 HTTP Server。使用 http.Server 便于处理信号和优雅关机。

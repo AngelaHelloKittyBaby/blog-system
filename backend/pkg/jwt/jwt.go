@@ -14,6 +14,8 @@
 package jwt
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"time"
 
@@ -53,6 +55,10 @@ func New(secret string, expireHours int) *Manager {
 
 // Generate 为指定用户签发一个新 token。
 func (m *Manager) Generate(userID uint, username, role string) (string, error) {
+	jti, err := newJTI()
+	if err != nil {
+		return "", err
+	}
 	now := time.Now()
 	claims := Claims{
 		UserID:   userID,
@@ -62,6 +68,7 @@ func (m *Manager) Generate(userID uint, username, role string) (string, error) {
 			ExpiresAt: jwt.NewNumericDate(now.Add(m.expire)), // 过期时间
 			IssuedAt:  jwt.NewNumericDate(now),               // 签发时间
 			Subject:   username,                              // 主题：用户名
+			ID:        jti,                                   // token 唯一标识，用于撤销单个 token
 		},
 	}
 	// 用 HS256 签名，返回完整的三式 token 字符串
@@ -71,6 +78,14 @@ func (m *Manager) Generate(userID uint, username, role string) (string, error) {
 		return "", err
 	}
 	return signedToken, nil
+}
+
+func newJTI() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
 }
 
 // Parse 校验并解析 token，成功返回 Claims，失败统一返回 ErrTokenInvalid。

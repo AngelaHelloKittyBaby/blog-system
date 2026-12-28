@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { api } from '../api'
+import { clearArticleCache } from '../api/store'
 
 // token 存 localStorage 的 key，必须和 api/client.js 里 getToken() 读的 key 一致，
 // 否则 client 自动附加的 Authorization 头会取不到刚写入的 token。
@@ -35,7 +36,10 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     restore()
     // 任意受保护接口返回 40101 时，client 会广播这个事件 → 同步清空内存里的登录态
-    const onExpired = () => setUser(null)
+    const onExpired = () => {
+      clearArticleCache()
+      setUser(null)
+    }
     window.addEventListener('auth:expired', onExpired)
     return () => window.removeEventListener('auth:expired', onExpired)
   }, [restore])
@@ -44,6 +48,7 @@ export function AuthProvider({ children }) {
   const login = useCallback(async (data) => {
     const { token, user } = await api.login(data)
     localStorage.setItem(TOKEN_KEY, token)
+    clearArticleCache()
     setUser(user)
     return user
   }, [])
@@ -52,14 +57,18 @@ export function AuthProvider({ children }) {
   const register = useCallback(async (data) => {
     const { token, user } = await api.register(data)
     localStorage.setItem(TOKEN_KEY, token)
+    clearArticleCache()
     setUser(user)
     return user
   }, [])
 
   // 登出：清 token + 清内存用户态。后续请求 client 不会再带 Authorization 头。
   const logout = useCallback(() => {
+    const revoke = api.logout().catch(() => {})
     localStorage.removeItem(TOKEN_KEY)
+    clearArticleCache()
     setUser(null)
+    return revoke
   }, [])
 
   const value = {

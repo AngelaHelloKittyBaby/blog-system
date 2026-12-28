@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"blog/backend/internal/cache"
 	"blog/backend/internal/dto"
@@ -97,6 +98,21 @@ func (s *AuthService) Login(ctx context.Context, req dto.LoginReq) (*dto.TokenRe
 		return nil, model.ErrInvalidCredentials
 	}
 	return s.buildTokenResp(u)
+}
+
+func (s *AuthService) Logout(ctx context.Context, tokenStr string) {
+	if s.cache == nil || tokenStr == "" {
+		return
+	}
+	claims, err := s.jwtMgr.Parse(tokenStr)
+	if err != nil || claims.ID == "" || claims.ExpiresAt == nil {
+		return
+	}
+	ttl := time.Until(claims.ExpiresAt.Time)
+	if ttl <= 0 {
+		return
+	}
+	s.cache.Set(ctx, cache.KeyRevokedToken(claims.ID), true, ttl)
 }
 
 // GetByID 给 /me 接口用：凭 token 解析出的 uid 取当前登录用户的脱敏信息。

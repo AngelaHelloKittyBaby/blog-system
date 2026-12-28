@@ -13,7 +13,7 @@
 
 const BASE = ''
 
-function getToken() {
+export function getToken() {
   return localStorage.getItem('blog.token') || ''
 }
 

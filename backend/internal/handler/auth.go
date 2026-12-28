@@ -57,6 +57,11 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	response.OK(c, resp)
 }
 
+func (h *AuthHandler) Logout(c *gin.Context) {
+	h.svc.Logout(c.Request.Context(), middleware.BearerToken(c))
+	response.OK(c, nil)
+}
+
 // Me 处理 GET /api/auth/me。
 // 路由层会先挂 AuthRequired 中间件，所以这里 CurrentUserID 一定能拿到值；
 // 仍兜底处理「token 有效但用户已被删」的情况，返回 401 让前端登出。

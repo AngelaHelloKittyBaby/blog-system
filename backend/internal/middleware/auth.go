@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 
+	"blog/backend/internal/cache"
 	"blog/backend/pkg/jwt"
 	"blog/backend/pkg/response"
 
@@ -70,9 +71,25 @@ func bearerToken(c *gin.Context) string {
 	return ""
 }
 
+func BearerToken(c *gin.Context) string {
+	return bearerToken(c)
+}
+
+func tokenRevoked(c *gin.Context, store cache.Cache, claims *jwt.Claims) bool {
+	if store == nil || claims == nil || claims.ID == "" {
+		return false
+	}
+	var revoked bool
+	return store.Get(c.Request.Context(), cache.KeyRevokedToken(claims.ID), &revoked) && revoked
+}
+
 // AuthRequired 登录校验中间件。
 // 无 token / token 无效或过期 → 40101 并中断请求；通过则把用户信息塞进 context。
-func AuthRequired(jwtMgr *jwt.Manager) gin.HandlerFunc {
+func AuthRequired(jwtMgr *jwt.Manager, caches ...cache.Cache) gin.HandlerFunc {
+	var cacheStore cache.Cache
+	if len(caches) > 0 {
+		cacheStore = caches[0]
+	}
 	return func(c *gin.Context) {
 		tokenStr := bearerToken(c)
 		if tokenStr == "" {
@@ -86,6 +103,16 @@ func AuthRequired(jwtMgr *jwt.Manager) gin.HandlerFunc {
 			c.Abort()
 			return
 		}
+		if claims.ID == "" {
+			response.Fail(c, http.StatusUnauthorized, response.CodeUnauthorized, "登录凭证已更新，请重新登录")
+			c.Abort()
+			return
+		}
+		if tokenRevoked(c, cacheStore, claims) {
+			response.Fail(c, http.StatusUnauthorized, response.CodeUnauthorized, "登录已失效，请重新登录")
+			c.Abort()
+			return
+		}
 		SetClaims(c, claims)
 		c.Next()
 	}
@@ -95,7 +122,11 @@ func AuthRequired(jwtMgr *jwt.Manager) gin.HandlerFunc {
 // CurrentUserID 拿到当前用户），没有 token 或 token 无效/过期则放行（视为未登录，uid=0）。
 // 用于「公开但需要区分作者本人」的接口——比如文章详情：草稿只有作者能看，
 // 作者本人登录后访问要能看到自己的草稿，但访客访问已发布文章不需要登录。
-func AuthOptional(jwtMgr *jwt.Manager) gin.HandlerFunc {
+func AuthOptional(jwtMgr *jwt.Manager, caches ...cache.Cache) gin.HandlerFunc {
+	var cacheStore cache.Cache
+	if len(caches) > 0 {
+		cacheStore = caches[0]
+	}
 	return func(c *gin.Context) {
 		tokenStr := bearerToken(c)
 		if tokenStr == "" {
@@ -105,6 +136,14 @@ func AuthOptional(jwtMgr *jwt.Manager) gin.HandlerFunc {
 		claims, err := jwtMgr.Parse(tokenStr)
 		if err != nil {
 			// token 无效/过期也放行，当作未登录处理，不打断公开访问
+			c.Next()
+			return
+		}
+		if claims.ID == "" {
+			c.Next()
+			return
+		}
+		if tokenRevoked(c, cacheStore, claims) {
 			c.Next()
 			return
 		}

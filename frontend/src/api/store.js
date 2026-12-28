@@ -9,6 +9,7 @@
 // 文章发生变更时同步清理文章列表及依赖文章数据的缓存。
 
 import { api } from './index'
+import { getToken } from './client'
 import {
   adaptArticle,
   adaptProfile,
@@ -21,26 +22,50 @@ import {
 
 // ===================== 文章 =====================
 let articleCache = null // 已加载的全部文章（data.js 形状），null 表示还没加载过
+let articleCacheToken = null
 let articlePending = null
+let articlePendingToken = null
 let articleGeneration = 0
+
+function resetArticleCacheState() {
+  articleGeneration++
+  articleCache = null
+  articleCacheToken = null
+  articlePending = null
+  articlePendingToken = null
+}
+
+function alignArticleCacheToken(token) {
+  const cacheBelongsToAnotherToken = articleCache !== null && articleCacheToken !== token
+  const pendingBelongsToAnotherToken = articlePending !== null && articlePendingToken !== token
+  if (cacheBelongsToAnotherToken || pendingBelongsToAnotherToken) resetArticleCacheState()
+}
 
 // 加载全部已发布文章（一次拉够，size=50 覆盖当前数据量；后续数据多了再做真分页）
 export function loadAllArticles() {
+  const token = getToken()
+  alignArticleCacheToken(token)
   if (articleCache) return Promise.resolve(articleCache)
   if (articlePending) return articlePending
   const requestGeneration = articleGeneration
+  articlePendingToken = token
   articlePending = api
     .listArticles({ size: 50 })
     .then((res) => {
       const list = (res.items || []).map(adaptArticle)
-      if (requestGeneration === articleGeneration) {
+      if (requestGeneration === articleGeneration && getToken() === token) {
         articleCache = list
+        articleCacheToken = token
         articlePending = null
+        articlePendingToken = null
       }
       return list
     })
     .catch((e) => {
-      if (requestGeneration === articleGeneration) articlePending = null
+      if (requestGeneration === articleGeneration && getToken() === token) {
+        articlePending = null
+        articlePendingToken = null
+      }
       throw e
     })
   return articlePending
@@ -59,9 +84,7 @@ export async function loadArticle(id) {
 
 // 手动清文章缓存（M4 发文/改文后调用，让列表重新拉取最新数据）
 export function clearArticleCache() {
-  articleGeneration++
-  articleCache = null
-  articlePending = null
+  resetArticleCacheState()
 
   // 文章变更会影响统计、分类、标签和作者的文章数。
   loadCategories.clear()
@@ -78,7 +101,7 @@ export function clearArticleCache() {
 // 点赞/取消后同步缓存里那篇文章的点赞状态，让列表页和详情页显示一致。
 // 直接改缓存对象的字段（组件下次渲染能拿到新值），不重新发请求。
 export function updateArticleLike(id, liked, count) {
-  if (!articleCache) return
+  if (!articleCache || articleCacheToken !== getToken()) return
   const a = articleCache.find((x) => x.id === String(id))
   if (a) {
     a.likes = count
@@ -88,7 +111,7 @@ export function updateArticleLike(id, liked, count) {
 
 // 收藏/取消后同步缓存里那篇文章的收藏状态，让列表页/详情页显示一致。
 export function updateArticleSave(id, saved) {
-  if (!articleCache) return
+  if (!articleCache || articleCacheToken !== getToken()) return
   const a = articleCache.find((x) => x.id === String(id))
   if (a) {
     a.savedByMe = saved

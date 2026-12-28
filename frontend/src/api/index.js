@@ -94,6 +94,8 @@ export const api = {
   login: (data) => request('/api/auth/login', { method: 'POST', body: data }),
   // POST /api/auth/register { username, password, nickname?, email? } -> { token, user }
   register: (data) => request('/api/auth/register', { method: 'POST', body: data }),
+  // POST /api/auth/logout -> revoke current token when the backend cache is available
+  logout: () => request('/api/auth/logout', { method: 'POST' }),
   // GET /api/auth/me （需带 token，client 自动附加）-> 当前登录用户
   me: () => request('/api/auth/me')
 }
